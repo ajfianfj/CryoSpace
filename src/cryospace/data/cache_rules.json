@@ -1,0 +1,112 @@
+[
+  {
+    "id": "user-temp",
+    "category": "safe_delete",
+    "paths": ["%TEMP%"],
+    "min_age_hours": 24,
+    "title": {"zh": "用户临时文件", "en": "Your temporary files"},
+    "explanation": {"zh": "程序运行时留下的临时文件，只算一天以上没动过的，删掉不影响任何软件。", "en": "Leftovers programs write while running; only files untouched for a day are counted, and removing them breaks nothing."}
+  },
+  {
+    "id": "windows-temp",
+    "category": "safe_delete",
+    "paths": ["%WINDIR%\\Temp"],
+    "min_age_hours": 24,
+    "title": {"zh": "系统临时文件", "en": "Windows temporary files"},
+    "explanation": {"zh": "Windows 和安装程序留下的临时文件，只算一天以上没动过的。", "en": "Temporary files left by Windows and installers; only files untouched for a day are counted."}
+  },
+  {
+    "id": "crash-dumps",
+    "category": "safe_delete",
+    "paths": ["%LOCALAPPDATA%\\CrashDumps", "%PROGRAMDATA%\\Microsoft\\Windows\\WER\\ReportArchive", "%PROGRAMDATA%\\Microsoft\\Windows\\WER\\ReportQueue"],
+    "min_age_hours": 0,
+    "title": {"zh": "崩溃报告", "en": "Crash reports"},
+    "explanation": {"zh": "程序崩溃时保存的诊断文件，只对开发者有用。", "en": "Diagnostic files saved when programs crash; only useful to developers."}
+  },
+  {
+    "id": "wu-download",
+    "category": "safe_delete",
+    "paths": ["%WINDIR%\\SoftwareDistribution\\Download"],
+    "min_age_hours": 72,
+    "title": {"zh": "已安装更新的下载包", "en": "Downloaded Windows Update packages"},
+    "explanation": {"zh": "Windows 更新装好后留下的安装包，需要时系统会重新下载。", "en": "Update packages kept after installing; Windows downloads them again if ever needed."}
+  },
+  {
+    "id": "delivery-opt",
+    "category": "safe_delete",
+    "paths": ["%WINDIR%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization\\Cache"],
+    "min_age_hours": 0,
+    "title": {"zh": "传递优化缓存", "en": "Delivery Optimization cache"},
+    "explanation": {"zh": "Windows 用来给局域网其他电脑分享更新的缓存，删掉不影响本机。", "en": "A cache Windows uses to share updates with other PCs; this PC doesn't need it."}
+  },
+  {
+    "id": "pip-cache",
+    "category": "safe_delete",
+    "paths": ["%LOCALAPPDATA%\\pip\\cache"],
+    "min_age_hours": 0,
+    "title": {"zh": "Python 包下载缓存", "en": "Python package cache (pip)"},
+    "explanation": {"zh": "pip 下载过的安装包副本。", "en": "Copies of packages pip has downloaded."},
+    "caveat": {"zh": "下次安装 Python 包会重新下载。", "en": "Packages will be downloaded again next time you install them."}
+  },
+  {
+    "id": "npm-cache",
+    "category": "safe_delete",
+    "paths": ["%LOCALAPPDATA%\\npm-cache"],
+    "min_age_hours": 0,
+    "title": {"zh": "npm 下载缓存", "en": "npm package cache"},
+    "explanation": {"zh": "npm 下载过的安装包副本，需要时会重新下载。", "en": "Copies of packages npm has downloaded; fetched again when needed."}
+  },
+  {
+    "id": "installer-leftovers",
+    "category": "safe_delete",
+    "paths": ["%LOCALAPPDATA%\\Downloaded Installations"],
+    "min_age_hours": 0,
+    "title": {"zh": "安装程序残留", "en": "Installer leftovers"},
+    "explanation": {"zh": "软件装好后没清掉的安装文件。", "en": "Setup files that installers didn't clean up."}
+  },
+  {
+    "id": "steam-downloading",
+    "category": "safe_delete",
+    "paths": ["{steamlib}\\steamapps\\downloading", "{steamlib}\\steamapps\\temp"],
+    "min_age_hours": 0,
+    "title": {"zh": "Steam 下载残留", "en": "Steam download leftovers"},
+    "explanation": {"zh": "Steam 下载或更新中途留下的临时文件。", "en": "Temporary files from interrupted Steam downloads and updates."},
+    "caveat": {"zh": "仅在没有进行中或暂停的下载时清理。", "en": "Only clean when no download is running or paused."}
+  },
+  {
+    "id": "shader-nvidia",
+    "category": "shader_cache",
+    "paths": ["%LOCALAPPDATA%\\NVIDIA\\DXCache", "%LOCALAPPDATA%\\NVIDIA\\GLCache", "%LOCALAPPDATA%\\NVIDIA Corporation\\NV_Cache"],
+    "min_age_hours": 0,
+    "title": {"zh": "NVIDIA 着色器缓存", "en": "NVIDIA shader cache"},
+    "explanation": {"zh": "显卡为游戏预先编译好的画面程序，删掉后会自动重新生成。", "en": "Graphics programs your GPU compiled for games; they are rebuilt automatically."},
+    "caveat": {"zh": "清理后游戏首次启动会卡顿。", "en": "Games will stutter on their first launch afterwards."}
+  },
+  {
+    "id": "shader-amd",
+    "category": "shader_cache",
+    "paths": ["%LOCALAPPDATA%\\AMD\\DxCache", "%LOCALAPPDATA%\\AMD\\DxcCache", "%LOCALAPPDATA%\\AMD\\VkCache"],
+    "min_age_hours": 0,
+    "title": {"zh": "AMD 着色器缓存", "en": "AMD shader cache"},
+    "explanation": {"zh": "显卡为游戏预先编译好的画面程序，删掉后会自动重新生成。", "en": "Graphics programs your GPU compiled for games; they are rebuilt automatically."},
+    "caveat": {"zh": "清理后游戏首次启动会卡顿。", "en": "Games will stutter on their first launch afterwards."}
+  },
+  {
+    "id": "shader-d3d",
+    "category": "shader_cache",
+    "paths": ["%LOCALAPPDATA%\\D3DSCache"],
+    "min_age_hours": 0,
+    "title": {"zh": "DirectX 着色器缓存", "en": "DirectX shader cache"},
+    "explanation": {"zh": "DirectX 为游戏预先编译好的画面程序，删掉后会自动重新生成。", "en": "Graphics programs DirectX compiled for games; they are rebuilt automatically."},
+    "caveat": {"zh": "清理后游戏首次启动会卡顿。", "en": "Games will stutter on their first launch afterwards."}
+  },
+  {
+    "id": "shader-steam",
+    "category": "shader_cache",
+    "paths": ["{steamlib}\\steamapps\\shadercache"],
+    "min_age_hours": 0,
+    "title": {"zh": "Steam 着色器预缓存", "en": "Steam shader pre-cache"},
+    "explanation": {"zh": "Steam 为每款游戏下载或生成的着色器，删掉后会重新下载或生成。", "en": "Shaders Steam downloads or builds per game; they are fetched or rebuilt again."},
+    "caveat": {"zh": "清理后游戏首次启动会卡顿。", "en": "Games will stutter on their first launch afterwards."}
+  }
+]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
@@ -157,3 +157,9 @@ class ScanContext:
             steam_root=steam.find_steam_root(),
             total_ram=win32.total_ram(),
         )
+
+
+class ScanSource(Protocol):
+    """Anything that can look at the machine and report reclaimable items."""
+
+    def scan(self, ctx: ScanContext) -> Iterable[ScanItem]: ...
