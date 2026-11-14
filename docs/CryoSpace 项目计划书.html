@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>CryoSpace 项目计划书</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; color: #1f2933; font-size: 10.5pt; line-height: 1.65; }
+  .eyebrow { color: #0b7bc1; font-weight: 700; font-size: 9.5pt; letter-spacing: .5px; }
+  h1 { font-size: 22pt; margin: 4px 0 2px; color: #102a43; }
+  .sub { color: #52606d; margin-bottom: 14px; }
+  .meta { color: #7b8794; font-size: 9pt; border-bottom: 2px solid #102a43; padding-bottom: 8px; margin-bottom: 14px; }
+  h2 { font-size: 14.5pt; color: #102a43; border-bottom: 1px solid #d9e2ec; padding-bottom: 4px; margin-top: 22px; page-break-after: avoid; }
+  h2 .n { color: #0b7bc1; margin-right: 6px; }
+  h3 { font-size: 11.5pt; color: #243b53; margin: 14px 0 4px; page-break-after: avoid; }
+  .callout { background: #f0f4f8; border-left: 4px solid #0b7bc1; padding: 10px 14px; margin: 10px 0; }
+  .warn { background: #fffbea; border-left: 4px solid #f0b429; padding: 8px 14px; margin: 10px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 9.5pt; page-break-inside: avoid; }
+  th { background: #102a43; color: #fff; text-align: left; padding: 6px 8px; font-weight: 600; }
+  td { border: 1px solid #d9e2ec; padding: 6px 8px; vertical-align: top; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  code { font-family: Consolas, monospace; background: #eef2f7; padding: 0 3px; border-radius: 3px; font-size: 9pt; }
+  ul, ol { margin: 4px 0 8px; padding-left: 22px; }
+  li { margin: 2px 0; }
+  .tag { display: inline-block; font-size: 8.5pt; padding: 0 6px; border-radius: 3px; background: #e3f8ff; color: #0b6e99; }
+  .cut { color: #9aa5b1; text-decoration: line-through; }
+  .small { font-size: 9pt; color: #616e7c; }
+</style>
+</head>
+<body>
+
+<div class="eyebrow">PROJECT PLAN · 项目计划书</div>
+<h1>CryoSpace（冰封空间）</h1>
+<div class="sub">让 256G 硬盘装下更多 Steam 游戏，并且每一款都流畅运行</div>
+<div class="meta">版本 v2.0 · 2026-11-14 · 取代《CryoSpace 产品商业与技术策划案》（v1） · 名称为暂定工作名</div>
+
+<div class="callout">
+<b>一句话：</b>CryoSpace 是一款在 Steam 上付费发售的 Windows 工具。它帮只有一块 256G 固态硬盘的低预算玩家腾出空间：清理系统占用、对游戏做“透明压缩”（压缩后照常双击就能玩，无需解压等待），并保证压缩后任何一款游戏的加载变慢都不超过 5%。
+</div>
+
+<h2><span class="n">01</span>为什么做：目标用户与痛点</h2>
+<p><b>目标用户：</b>预算不高、电脑只有一块 256G 固态硬盘的 Steam 玩家，不懂技术。</p>
+<p><b>痛点算一笔账（估算）：</b>Windows、常用软件、缓存、休眠文件等通常要占 60~80G，剩给游戏的只有约 150G；而一款 3A 游戏动辄 80~150G。用户往往装两三款就满了，想玩新的只能删旧的，删了以后再玩又要重新下载几十 G。</p>
+<p>此外，C 盘里有大量用户“看不懂、不敢删”的东西：临时文件、各种下载缓存、显卡着色器缓存、系统还原点、休眠文件。在一台实际电脑上抽查，仅“可放心清理”的一项就有约 10G，另有约 30G 的系统占用普通工具看不到。</p>
+
+<h2><span class="n">02</span>产品方案</h2>
+<h3>四个空间来源</h3>
+<table>
+<tr><th style="width:30%">来源</th><th style="width:22%">预估可腾出</th><th>说明</th><th style="width:9%">版本</th></tr>
+<tr><td>清理系统占用</td><td>10~40G</td><td>临时文件、下载缓存、安装包残留、休眠文件、还原点等。只清“可放心删”的；系统级项目走系统官方方式并先征得同意。</td><td>v1</td></tr>
+<tr><td>透明压缩 Steam 游戏</td><td>10%~30%，因游戏而异</td><td>核心功能。游戏素材多已自带压缩，所以不同游戏差别很大。</td><td>v1</td></tr>
+<tr><td>透明压缩普通软件</td><td>40%~60%，约 6~12G</td><td>压缩率高但软件总量小；跳过经常自动更新的软件。</td><td>v2</td></tr>
+<tr><td>压缩 Windows 本身</td><td>2~4G</td><td>使用微软官方的 CompactOS 功能。</td><td>v2</td></tr>
+</table>
+<p class="small">以上均为估算，<b>第一阶段开发完成后用真实游戏实测</b>，宣传数字只用实测值。</p>
+
+<h3>什么是“透明压缩”</h3>
+<p>游戏文件一直保持压缩状态；玩的时候读到哪一块，Windows 就在内存里实时解压哪一块。用户照常从 Steam 双击启动，<b>不需要等待解压，也不需要预留额外空间</b>，Steam 照常识别和更新。这是 Windows 10/11 自带的能力，不需要安装任何驱动。</p>
+<p>我们评估过“自己写驱动换用更新的压缩算法”和“虚拟磁盘”两条路：都需要内核驱动，蓝屏、反作弊冲突、杀毒报警和签名成本的风险很高，而游戏素材本就压缩过，换算法多省的空间也只有几个百分点。<b>结论：只用 Windows 自带的压缩。</b></p>
+
+<h3>核心机制：每款游戏自动选算法</h3>
+<p>Windows 自带四档压缩算法，省空间越多，解压越慢：</p>
+<table>
+<tr><th>算法</th><th>省空间</th><th>解压速度</th></tr>
+<tr><td>XPRESS4K</td><td>最少</td><td>最快</td></tr>
+<tr><td>XPRESS8K</td><td>中</td><td>快</td></tr>
+<tr><td>XPRESS16K</td><td>较多</td><td>中</td></tr>
+<tr><td>LZX</td><td>最多</td><td>最慢</td></tr>
+</table>
+<p>CryoSpace <b>不让用户选，也不全局统一</b>，而是在每台电脑上、对每款游戏：</p>
+<ol>
+<li>抽取这款游戏的一部分真实文件，复制到临时位置（原文件不动）；</li>
+<li>用四档算法分别压缩，测量“从硬盘冷读取”的耗时，与未压缩时对比；</li>
+<li>在 <b>“加载变慢 ≤ 5%”</b>（用户可在设置中调到最高 10%）的前提下，选省空间最多的一档；都超标就不压缩；</li>
+<li>整款游戏压缩后再复测一次，<b>超标就自动还原</b>。</li>
+</ol>
+<p>效果：CPU 强的电脑会自动用更激进的算法，弱的电脑自动保守。“不变卡”是所有用户（包括试用版）都享有的底线，而不是付费功能。</p>
+<div class="warn"><b>如实说明：</b>“加载时间”用“读取游戏文件的速度”来近似，不是游戏内真实的读条时间。产品界面中会注明这一点。</div>
+
+<h3>安全底线（写死在程序里，用户不能关闭）</h3>
+<ul>
+<li>不碰 Windows 系统目录、驱动、杀毒软件、数据库和虚拟磁盘文件。</li>
+<li>带内核级反作弊的游戏（EasyAntiCheat、BattlEye 等）和每周更新的联网竞技游戏（如 CS2、Dota 2、PUBG、Apex）默认跳过。</li>
+<li>使用 DirectStorage 技术的游戏跳过；视频、音频、压缩包等本身已高度压缩的文件跳过。</li>
+<li>游戏正在运行时绝不操作；只在电脑空闲、没在玩游戏、接通电源时执行，且使用低优先级。</li>
+<li>任何时候都能对单款游戏一键还原、加入排除名单（免费）。</li>
+</ul>
+
+<h3>相对 v1 策划案的取舍</h3>
+<p>保留：冷热分层思路、透明压缩、更新后自动重新压缩、反作弊豁免。<br>
+砍掉：<span class="cut">winget 自动更新</span>、<span class="cut">内存释放/裁剪</span>（属于“玄学优化”，与产品定位矛盾）、<span class="cut">Amazon 导流链接</span>、<span class="cut">自动删除开发环境</span>、<span class="cut">官网激活码渠道</span>。<br>
+修正：活跃度检测不再依赖只保留约一周数据的系统记录，改为直接读取 Steam 记录的“上次游玩时间”；技术栈从 Python 改为 C#，以降低杀毒误报。</p>
+
+<h2><span class="n">03</span>竞品与差异化</h2>
+<table>
+<tr><th>产品</th><th>模式</th><th>游戏压缩</th><th>更新后重压</th><th>系统清理</th><th>按机器自动选算法 + 变慢还原</th></tr>
+<tr><td>CompactGUI</td><td>免费开源</td><td>手动</td><td>支持</td><td>无</td><td>无</td></tr>
+<tr><td>SNUG（Steam）</td><td>$13.98</td><td>支持</td><td>支持</td><td>无</td><td>无</td></tr>
+<tr><td>Windows 存储感知</td><td>系统自带</td><td>无</td><td>无</td><td>基础</td><td>无</td></tr>
+<tr><td><b>CryoSpace</b></td><td><b>Steam 付费 + 试用版</b></td><td><b>全自动</b></td><td><b>支持</b></td><td><b>整盘</b></td><td><b>支持</b></td></tr>
+</table>
+<p>差异化五点：① 整盘视角（系统 + 游戏 + 软件）；② 装好即全自动；③ “不变卡”有实测保证；④ 结果说成“多装了几款游戏”而不是百分比；⑤ 中英双语，国区与海外同时上架。</p>
+
+<h2><span class="n">04</span>商业模式</h2>
+<ul>
+<li><b>渠道：</b>Steam 付费发售，另上架独立的 Steam 试用版（Demo）。</li>
+<li><b>试用版（免费）：</b>完整扫描整盘，告诉用户“能腾出 XX G，约等于多装 X 款游戏”，并分项列出；可真正压缩<b>一款</b>游戏（同一时间一款，还原后可换）。</li>
+<li><b>正式版：</b>全部压缩、新装/更新后自动重压、系统清理。买了正式版后直接接管试用版压过的游戏。</li>
+<li><b>定价（待调研）：</b>国区约 20~30 元，美区约 $4.99~6.99。参考 SNUG $13.98。</li>
+<li><b>“多装 X 款游戏”的换算：</b>按用户自己已装游戏的平均体积；不足 3 款时按每款 60G。</li>
+<li><b>不做：</b>广告、弹窗、导流链接、恐吓式评分。</li>
+</ul>
+
+<h2><span class="n">05</span>技术方案（概要）</h2>
+<table>
+<tr><th style="width:24%">方面</th><th>选择</th></tr>
+<tr><td>开发语言与框架</td><td>C# / .NET 10（长期支持版），界面 WPF + WPF-UI（Windows 11 风格）</td></tr>
+<tr><td>压缩</td><td>Windows 自带透明压缩（WOF），四档算法按游戏自动选</td></tr>
+<tr><td>判断“多久没玩”</td><td>Steam 记录的上次游玩时间；普通软件（v2）由后台监听程序启动自行记录</td></tr>
+<tr><td>安装与权限</td><td>Steam 分发；首次运行请求一次管理员权限，把签名过的后台组件装到 Program Files 并注册计划任务，之后不再弹窗</td></tr>
+<tr><td>正版验证</td><td>通过 Steam 验证，结果有效 14 天；Steam 未开或离线时自动压缩照常工作</td></tr>
+<tr><td>防误报</td><td>代码签名证书（年费计入成本）；系统清理默认手动一键，自动定期清理需用户主动开启</td></tr>
+<tr><td>语言</td><td>简体中文 + 英文，随系统语言自动切换</td></tr>
+</table>
+
+<h2><span class="n">06</span>开发路线图</h2>
+<p>按“每完成一个阶段就能单独运行和验证”的原则分为五个阶段，第一版（v1）完成后上架 Steam。</p>
+<table>
+<tr><th style="width:17%">阶段</th><th style="width:30%">交付物</th><th>验收标准</th></tr>
+<tr><td><b>阶段 1</b><br>核心压缩引擎</td><td>命令行工具：列出游戏、分析、压缩、还原、查看状态</td><td>在真实 Steam 游戏上测出每档算法的压缩率和变慢比例；压缩后游戏能正常启动；变慢超标能自动还原；还原后文件与原来逐字节一致</td></tr>
+<tr><td><b>阶段 2</b><br>后台自动守护</td><td>后台服务：新装/更新后自动重压，空闲时执行</td><td>Steam 更新一款已压缩游戏后，在电脑空闲时自动恢复压缩；玩游戏期间不执行任何操作</td></tr>
+<tr><td><b>阶段 3</b><br>整盘扫描与系统清理</td><td>扫描报告（“能多装 X 款游戏”）+ 三级分类清理</td><td>每一项都有中文/英文的人话解释；“可放心删”的清理后系统与软件工作正常</td></tr>
+<tr><td><b>阶段 4</b><br>界面与双语</td><td>桌面界面 + 托盘</td><td>不懂技术的用户无需说明即可完成“扫描 → 一键压缩”</td></tr>
+<tr><td><b>阶段 5</b><br>Steam 上架</td><td>正版验证、试用版、安装程序、代码签名</td><td>试用版与正式版边界正确；主流杀毒软件不报警；通过 Steam 审核</td></tr>
+<tr><td><b>v2</b></td><td>普通软件压缩、CompactOS、WeGame/Epic 支持</td><td>—</td></tr>
+</table>
+
+<h3>阶段 1 详细任务（已有完整开发计划）</h3>
+<table>
+<tr><th style="width:6%">#</th><th style="width:28%">任务</th><th>要点</th></tr>
+<tr><td>1</td><td>开发环境与项目搭建</td><td>安装 .NET 10 开发工具；建立代码仓库；读取 Steam 配置文件的解析器</td></tr>
+<tr><td>2</td><td>发现 Steam 游戏</td><td>找到所有游戏库、每款游戏的位置、大小和上次游玩时间</td></tr>
+<tr><td>3</td><td>单文件压缩/解压</td><td>四档算法；支持中文和超长路径；被占用的文件自动跳过</td></tr>
+<tr><td>4</td><td>冷读取测速</td><td>绕开系统缓存，真实测量硬盘读取 + 解压耗时——这是“变慢多少”的尺子</td></tr>
+<tr><td>5</td><td>安全规则</td><td>反作弊、高频更新、DirectStorage、低收益文件类型、系统目录、游戏运行中</td></tr>
+<tr><td>6</td><td>抽样与算法选择</td><td>在变慢上限内选省空间最多的算法；硬盘空间不足时自动缩小样本</td></tr>
+<tr><td>7</td><td>对比测试</td><td>在游戏文件副本上跑四档算法，原文件不动，测完自动清理</td></tr>
+<tr><td>8</td><td>整款游戏流水线</td><td>压缩 → 复测 → 超标自动还原；中途断电/中断后可继续；状态记录</td></tr>
+<tr><td>9</td><td>命令行工具与实机验证</td><td>先只分析不动文件；先只压一款小游戏验证可玩；压缩大游戏前征得同意</td></tr>
+</table>
+<p class="small">开发方式：每个任务先写测试再写代码，完成后经独立审查再进入下一个任务。</p>
+
+<h2><span class="n">07</span>风险与应对</h2>
+<table>
+<tr><th style="width:30%">风险</th><th>应对</th></tr>
+<tr><td>实测压缩率偏低，宣传卖点不成立</td><td>阶段 1 结束即拿真实游戏实测；若平均收益过低，提高“系统清理”在卖点中的比重</td></tr>
+<tr><td>压缩后游戏变卡</td><td>按机器自动选算法 + 压缩后复测 + 超标自动还原</td></tr>
+<tr><td>反作弊误判、封号</td><td>检测到内核级反作弊特征一律跳过；高频更新的联网游戏默认跳过</td></tr>
+<tr><td>被杀毒软件误报</td><td>C# 原生程序 + 代码签名；不做静默删除；行为克制</td></tr>
+<tr><td>免费的 CompactGUI 抢走用户</td><td>靠整盘视角、全自动、“不变卡”保证和“多装几款游戏”的直观表达拉开差距；试用版让用户先看到自己的数字</td></tr>
+<tr><td>管理员权限被恶意程序利用</td><td>后台组件只装在 Program Files 并校验签名</td></tr>
+<tr><td>定价不合适</td><td>上架前调研国区/美区同类工具价格；可用首发折扣测试</td></tr>
+</table>
+
+<h2><span class="n">08</span>待验证的关键假设</h2>
+<ol>
+<li>游戏的平均实际压缩收益是否足以支撑“多装游戏”的宣传——<b>阶段 1 实测回答</b>。</li>
+<li>弱 CPU 电脑上，是否大多数游戏仍能在 5% 限制内找到可用算法。</li>
+<li>256G 用户的系统占用中，可安全清理的部分实际有多少。</li>
+<li>目标用户愿意为此付费的价格区间。</li>
+</ol>
+
+</body>
+</html>
