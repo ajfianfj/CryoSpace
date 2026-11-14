@@ -1,0 +1,30 @@
+{
+  "_comment": "Folders (relative to Program Files / Local/Programs) never counted for software compression: browsers and chat apps that update themselves constantly, anti-cheat and security drivers, GPU drivers, shared runtimes, and game launchers whose libraries hold games (handled separately).",
+  "patterns": [
+    "Microsoft/Edge*",
+    "Google/Chrome",
+    "Tencent/QQ*",
+    "Tencent/WeChat*",
+    "Common Files",
+    "Windows Defender*",
+    "WindowsApps",
+    "Riot Vanguard",
+    "AntiCheatExpert",
+    "EasyAntiCheat*",
+    "BattlEye",
+    "NVIDIA Corporation",
+    "AMD",
+    "Intel",
+    "McAfee",
+    "Norton*",
+    "Kaspersky*",
+    "InstallShield Installation Information",
+    "Steam",
+    "Epic Games",
+    "WeGameApps",
+    "Riot Games",
+    "EA Games",
+    "Ubisoft*",
+    "GOG Galaxy"
+  ]
+}

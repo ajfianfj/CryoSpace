@@ -1,0 +1,92 @@
+"""Estimate how much transparent compression of installed software would free."""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+from collections.abc import Iterable, Iterator
+from importlib import resources
+from pathlib import Path
+
+from cryospace import steam
+from cryospace.model import Category, ScanContext, ScanItem, Status, Text
+from cryospace.sizer import measure
+
+# Median XPRESS16K saving on ordinary software in the 2026-11-14 benchmark, rounded down.
+SOFTWARE_RATIO = 0.45
+
+# Vendor folders whose sub-folders are separate products.
+VENDOR_FOLDERS = frozenset({"microsoft", "google", "tencent"})
+
+TITLE = Text("压缩已安装的软件", "Compress installed software")
+EXPLANATION = Text(
+    "用 Windows 自带的透明压缩缩小软件，打开方式不变，实测大多数软件启动反而更快（这是按"
+    "“更快”模式的估算）。",
+    "Shrinks programs with Windows' built-in transparent compression; they open the same "
+    'way and most actually start faster in our tests (estimate for the "faster" mode).',
+)
+
+
+class SoftwareCompressionEstimateSource:
+    def __init__(self, exclusions: Iterable[str]) -> None:
+        self.exclusions = [p.replace("\\", "/").lower() for p in exclusions]
+
+    @staticmethod
+    def load_default() -> SoftwareCompressionEstimateSource:
+        raw = resources.files("cryospace").joinpath("data/software_exclusions.json")
+        return SoftwareCompressionEstimateSource(json.loads(raw.read_text("utf-8"))["patterns"])
+
+    def is_excluded(self, relative: str) -> bool:
+        rel = relative.replace("\\", "/").lower()
+        return any(fnmatch.fnmatchcase(rel, pattern) for pattern in self.exclusions)
+
+    def program_folders(self, ctx: ScanContext) -> Iterator[Path]:
+        bases = [
+            ctx.expand("%PROGRAMFILES%"),
+            ctx.expand("%PROGRAMFILES(X86)%"),
+            ctx.expand("%LOCALAPPDATA%\\Programs"),
+        ]
+        seen: set[str] = set()
+        for base in bases:
+            if base is None or str(base).lower() in seen or not base.is_dir():
+                continue
+            seen.add(str(base).lower())
+            yield from self._children(base, "")
+
+    def _children(self, folder: Path, prefix: str) -> Iterator[Path]:
+        try:
+            children = sorted(p for p in folder.iterdir() if p.is_dir() and not p.is_symlink())
+        except OSError:
+            return
+        for child in children:
+            rel = f"{prefix}{child.name}"
+            if self.is_excluded(rel):
+                continue
+            if not prefix and child.name.lower() in VENDOR_FOLDERS:
+                yield from self._children(child, rel + "/")
+            else:
+                yield child
+
+    def scan(self, ctx: ScanContext) -> Iterator[ScanItem]:
+        steam_root = str(ctx.steam_root).lower() if ctx.steam_root else None
+        total = 0
+        for folder in self.program_folders(ctx):
+            if steam_root and str(folder).lower() == steam_root:
+                continue
+            total += measure(folder).bytes
+        estimate = int(total * SOFTWARE_RATIO)
+        if estimate <= 0:
+            return
+        base = ctx.expand("%PROGRAMFILES%")
+        drive = steam.drive_letter(base) if base else ctx.system_drive
+        yield ScanItem(
+            id="compress-software",
+            category=Category.COMPRESSION,
+            title=TITLE,
+            explanation=EXPLANATION,
+            bytes=estimate,
+            status=Status.ESTIMATED,
+            default_checked=True,
+            permanent=False,
+            frees_drive=drive or ctx.system_drive,
+        )
