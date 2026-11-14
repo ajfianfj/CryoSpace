@@ -11,3 +11,5 @@ dist/
 *.egg-info/
 spikes/**/bin/
 spikes/**/obj/
+release/
+build.log

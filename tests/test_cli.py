@@ -135,3 +135,22 @@ def test_unwritable_json_path_exits_1_without_traceback(
     bad = tmp_path / "no" / "such" / "dir" / "r.json"
     assert cli.main(["scan", "--drive", "C", "--lang", "en", "--json", str(bad)]) == 1
     assert "r.json" in capsys.readouterr().err
+
+
+def test_no_arguments_scans_system_drive_saves_report_and_waits(
+    fake_scan: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prompts: list[str] = []
+    def fake_input(prompt: str = "") -> str:
+        prompts.append(prompt)
+        return ""
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    monkeypatch.setattr(cli, "report_dir", lambda: tmp_path)
+    monkeypatch.setenv("SYSTEMDRIVE", "C:")
+    assert cli.main([]) == 0
+    saved = list(tmp_path.glob("CryoSpace-*.txt"))
+    assert len(saved) == 1
+    assert "CryoSpace" in saved[0].read_text(encoding="utf-8")
+    assert len(list(tmp_path.glob("CryoSpace-*.json"))) == 1
+    assert prompts  # window stays open until Enter

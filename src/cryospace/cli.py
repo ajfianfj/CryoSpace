@@ -168,7 +168,54 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def report_dir() -> Path:
+    """Folder for saved reports: next to the .exe when packaged, else the current folder."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent
+    return Path.cwd()
+
+
+def _setup_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+
+
+def double_click() -> int:
+    """No arguments (e.g. the .exe was double-clicked): scan the system drive, save the
+    report next to the program, and keep the window open."""
+    lang = default_lang()
+    zh = lang == "zh"
+    _setup_streams()
+    code = 0
+    try:
+        drive = os.environ.get("SYSTEMDRIVE", "C:")[:1].upper()
+        print("正在扫描，请稍候……" if zh else "Scanning, please wait…", flush=True)
+        report = Scanner.create_default(False).run(ScanContext.for_current_machine(drive))
+        text = render(report, lang)
+        print(text)
+        stamp = report.scanned_at.astimezone().strftime("%Y%m%d-%H%M%S")
+        folder = report_dir()
+        try:
+            (folder / f"CryoSpace-{stamp}.txt").write_text(text, encoding="utf-8")
+            (folder / f"CryoSpace-{stamp}.json").write_text(report.to_json(), encoding="utf-8")
+            print()
+            print(f"结果已保存到：{folder}" if zh else f"Report saved to: {folder}")
+        except OSError as exc:
+            print(f"保存结果失败：{exc}" if zh else f"Could not save the report: {exc}")
+    except Exception as exc:  # show the error instead of a window that vanishes
+        print(f"出错了：{exc!r}" if zh else f"Something went wrong: {exc!r}")
+        code = 1
+    print()
+    input("按回车键退出……" if zh else "Press Enter to exit…")
+    return code
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv:
+        return double_click()
     try:
         args = build_parser().parse_args(argv)
         drive = (args.drive or default_drive()).rstrip(":\\/").upper()
@@ -179,9 +226,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     lang = args.lang or default_lang()
-    for stream in (sys.stdout, sys.stderr):
-        if not stream.isatty():
-            stream.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    _setup_streams()
     print("正在扫描……" if lang == "zh" else "Scanning…", file=sys.stderr, flush=True)
     ctx = ScanContext.for_current_machine(drive)
     report = Scanner.create_default(args.deep).run(ctx)
