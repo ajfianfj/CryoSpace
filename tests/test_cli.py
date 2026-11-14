@@ -19,8 +19,15 @@ def _report(make_ctx: MakeCtx, *items: ScanItem, elevated: bool = False) -> Scan
 
 def test_render_zh_shows_categories_items_and_capacity(make_ctx: MakeCtx) -> None:
     caveat_item = ScanItem(
-        "shader", Category.SHADER_CACHE, Text("着色器缓存", "Shader cache"),
-        Text("会重新生成。", "Rebuilt."), 2 * GB, Status.MEASURED, False, False, "C",
+        "shader",
+        Category.SHADER_CACHE,
+        Text("着色器缓存", "Shader cache"),
+        Text("会重新生成。", "Rebuilt."),
+        2 * GB,
+        Status.MEASURED,
+        False,
+        False,
+        "C",
         Text("首次启动会卡顿。", "Stutters once."),
     )
     report = _report(
@@ -42,8 +49,15 @@ def test_render_zh_shows_categories_items_and_capacity(make_ctx: MakeCtx) -> Non
 
 def test_render_marks_permanent_and_other_drive(make_ctx: MakeCtx) -> None:
     perm = ScanItem(
-        "rp", Category.SYSTEM, Text("还原点", "Restore points"), Text("x", "x"), GB,
-        Status.MEASURED, False, True, "D",
+        "rp",
+        Category.SYSTEM,
+        Text("还原点", "Restore points"),
+        Text("x", "x"),
+        GB,
+        Status.MEASURED,
+        False,
+        True,
+        "D",
     )
     out = cli.render(_report(make_ctx, perm), "zh")
     assert "[永久]" in out
@@ -71,7 +85,9 @@ def fake_scan(monkeypatch: pytest.MonkeyPatch, make_ctx: MakeCtx) -> None:
     monkeypatch.setattr(cli, "drive_exists", lambda d: d.upper() in "CE")
 
 
-def test_scan_writes_json(fake_scan: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_scan_writes_json(
+    fake_scan: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     out = tmp_path / "r.json"
     assert cli.main(["scan", "--drive", "C", "--lang", "en", "--json", str(out)]) == 0
     assert json.loads(out.read_text(encoding="utf-8"))["items"][0]["id"] == "a"
@@ -79,7 +95,8 @@ def test_scan_writes_json(fake_scan: None, tmp_path: Path, capsys: pytest.Captur
 
 
 @pytest.mark.parametrize(
-    "argv", [["scan", "--drive", "Q"], ["scan", "--lang", "fr"], ["nope"], ["scan", "--drive", "CC"]]
+    "argv",
+    [["scan", "--drive", "Q"], ["scan", "--lang", "fr"], ["nope"], ["scan", "--drive", "CC"]],
 )
 def test_usage_errors_exit_1(fake_scan: None, argv: list[str]) -> None:
     assert cli.main(argv) == 1
@@ -94,3 +111,11 @@ def test_default_drive_prefers_first_steam_library(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(steam, "find_steam_root", lambda: None)
     monkeypatch.setenv("SYSTEMDRIVE", "C:")
     assert cli.default_drive() == "C"
+
+
+@pytest.mark.parametrize(
+    ("n", "text"),
+    [(0, "0.0 G"), (300_000, "1 MB"), (42_000_000, "42 MB"), (1_250_000_000, "1.2 G")],
+)
+def test_gb_formatting(n: int, text: str) -> None:
+    assert cli.gb(n) == text
