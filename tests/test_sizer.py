@@ -87,3 +87,33 @@ def test_text_picks_language() -> None:
     t = Text("缓存", "Cache")
     assert t.for_lang("zh-CN") == "缓存"
     assert t.for_lang("en") == "Cache"
+
+
+def test_hardlinks_counted_once_when_deduping(tmp_path: Path) -> None:
+    original = _file(tmp_path / "a" / "file.bin", 1_000_000)
+    (tmp_path / "b").mkdir()
+    os.link(original, tmp_path / "b" / "link.bin")
+    single = measure(tmp_path / "a").bytes
+    assert measure(tmp_path, dedupe_hardlinks=True).bytes == single
+
+
+def test_junction_root_is_not_followed(tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere"
+    _file(target / "big.bin", 1_000_000)
+    link = tmp_path / "link"
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True
+    )
+    assert measure(link).bytes == 0
+
+
+def test_paths_longer_than_260_chars_are_counted(tmp_path: Path) -> None:
+    deep = Path(win32.long_path(tmp_path))
+    for i in range(12):
+        deep = deep / f"folder_with_a_long_name_{i:02d}"
+    os.makedirs(deep)
+    (deep / "f.bin").write_bytes(b"x" * 5000)
+    assert len(str(deep)) > 300
+    result = measure(tmp_path)
+    assert result.bytes >= 5000
+    assert not result.partial

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from cryospace import steam
 from cryospace.model import Category, ScanContext, ScanItem, Status, Text
-from cryospace.sizer import measure
+from cryospace.sizer import is_reparse_dir, measure
 
 # Median XPRESS16K saving on ordinary software in the 2026-11-14 benchmark, rounded down.
 SOFTWARE_RATIO = 0.45
@@ -55,7 +55,7 @@ class SoftwareCompressionEstimateSource:
 
     def _children(self, folder: Path, prefix: str) -> Iterator[Path]:
         try:
-            children = sorted(p for p in folder.iterdir() if p.is_dir() and not p.is_symlink())
+            children = sorted(p for p in folder.iterdir() if p.is_dir() and not is_reparse_dir(p))
         except OSError:
             return
         for child in children:

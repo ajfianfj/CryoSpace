@@ -119,3 +119,19 @@ def test_default_drive_prefers_first_steam_library(monkeypatch: pytest.MonkeyPat
 )
 def test_gb_formatting(n: int, text: str) -> None:
     assert cli.gb(n) == text
+
+
+def test_render_lists_failed_checks(make_ctx: MakeCtx) -> None:
+    from test_scanner import BrokenSource, _drive
+
+    report = Scanner([BrokenSource()]).run_with_drive(make_ctx(drive="C"), _drive(0))
+    assert "BrokenSource" in cli.render(report, "zh")
+    assert "failed" in cli.render(report, "en")
+
+
+def test_unwritable_json_path_exits_1_without_traceback(
+    fake_scan: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = tmp_path / "no" / "such" / "dir" / "r.json"
+    assert cli.main(["scan", "--drive", "C", "--lang", "en", "--json", str(bad)]) == 1
+    assert "r.json" in capsys.readouterr().err

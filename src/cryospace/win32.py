@@ -29,7 +29,7 @@ _INVALID_FILE_SIZE = 0xFFFFFFFF
 _DEFAULT_CLUSTER = 4096
 
 
-def _long_path(path: Path | str) -> str:
+def long_path(path: Path | str) -> str:
     """``\\\\?\\`` prefix so paths longer than 260 characters work."""
     s = str(Path(path).absolute())
     if s.startswith("\\\\?\\"):
@@ -62,7 +62,8 @@ def allocated_size(path: Path | str) -> int | None:
     """Bytes the file really occupies on disk (after NTFS/WOF compression or sparseness),
     rounded up to whole clusters. ``None`` if Windows can't tell us."""
     high = wintypes.DWORD(0)
-    low = _GetCompressedFileSizeW(_long_path(path), ctypes.byref(high))
+    ctypes.set_last_error(0)
+    low = _GetCompressedFileSizeW(long_path(path), ctypes.byref(high))
     if low == _INVALID_FILE_SIZE and ctypes.get_last_error() != 0:
         return None
     return round_to_cluster((high.value << 32) | low, cluster_size(path))

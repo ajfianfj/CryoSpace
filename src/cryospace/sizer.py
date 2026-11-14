@@ -30,15 +30,37 @@ class SizeResult:
     access_denied: bool
 
 
+def is_reparse_dir(path: Path | str) -> bool:
+    """True for junctions, directory symlinks and other reparse-point folders."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    return stat.S_ISDIR(st.st_mode) and bool(
+        st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
 def measure(
-    root: Path | str, min_age: timedelta | None = None, now: datetime | None = None
+    root: Path | str,
+    min_age: timedelta | None = None,
+    now: datetime | None = None,
+    *,
+    dedupe_hardlinks: bool = False,
 ) -> SizeResult:
     """Total allocated bytes under ``root``.
 
     With ``min_age``, files modified more recently than ``now - min_age`` are skipped
-    (they may still be in use).
+    (they may still be in use). ``dedupe_hardlinks`` counts each hard-linked file once;
+    it costs an extra stat per file, so only use it where hard links are common
+    (Windows.old).
     """
     root = Path(root)
+    if is_reparse_dir(root):
+        # A junctioned folder's data lives somewhere else (often another drive).
+        return SizeResult(0, False, False)
     cutoff = None
     if min_age is not None:
         cutoff = ((now or datetime.now(UTC)) - min_age).timestamp()
@@ -46,7 +68,9 @@ def measure(
 
     total = 0
     partial = False
-    stack = [root]
+    seen_links: set[tuple[int, int]] = set()
+    # The long-path prefix lifts the 260-character limit for everything below the root.
+    stack = [win32.long_path(root)]
     first = True
     while stack:
         current = stack.pop()
@@ -55,8 +79,14 @@ def measure(
         except FileNotFoundError:
             if first:
                 return SizeResult(0, False, False)
+            partial = True
             continue
-        except (PermissionError, OSError):
+        except NotADirectoryError:
+            if first:
+                return SizeResult(0, False, False)
+            partial = True
+            continue
+        except OSError:
             if first:
                 return SizeResult(0, False, True)
             partial = True
@@ -71,12 +101,22 @@ def measure(
             attrs = st.st_file_attributes
             if entry.is_dir(follow_symlinks=False):
                 if not attrs & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                    stack.append(Path(entry.path))
+                    stack.append(entry.path)
                 continue
             if entry.is_symlink():
                 continue
             if cutoff is not None and st.st_mtime > cutoff:
                 continue
+            if dedupe_hardlinks:
+                try:
+                    full = os.stat(entry.path, follow_symlinks=False)
+                except OSError:
+                    full = None
+                if full is not None and full.st_nlink > 1:
+                    key = (full.st_dev, full.st_ino)
+                    if key in seen_links:
+                        continue
+                    seen_links.add(key)
             if attrs & _SPECIAL:
                 size = win32.allocated_size(entry.path)
                 total += size if size is not None else win32.round_to_cluster(st.st_size, cluster)

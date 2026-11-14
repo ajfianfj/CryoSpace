@@ -33,9 +33,11 @@ class DriveSummary:
     def for_drive(drive: str, steam_root: Path | None) -> DriveSummary:
         letter = drive[:1].upper()
         usage = shutil.disk_usage(f"{letter}:\\")
-        games = [
-            g for g in (steam.load_games(steam_root) if steam_root else []) if g.drive == letter
-        ]
+        try:
+            all_games = steam.load_games(steam_root) if steam_root else []
+        except Exception:  # a broken Steam install must not stop the scan
+            all_games = []
+        games = [g for g in all_games if g.drive == letter]
         return DriveSummary(
             drive=letter,
             total_bytes=usage.total,
@@ -71,6 +73,7 @@ class ScanReport:
     capacity: CapacityEstimate
     was_elevated: bool
     scanned_at: datetime
+    failures: list[str] = dataclasses.field(default_factory=list)
 
     def to_json(self) -> str:
         return json.dumps(_plain(self), ensure_ascii=False, indent=2)
@@ -155,6 +158,7 @@ class Scanner:
         self, ctx: ScanContext, drive: DriveSummary, progress: Progress | None = None
     ) -> ScanReport:
         items: list[ScanItem] = []
+        failures: list[str] = []
         for source in self.sources:
             name = type(source).__name__
             if progress:
@@ -162,6 +166,7 @@ class Scanner:
             try:
                 items.extend(source.scan(ctx))
             except Exception as exc:  # one broken source must not sink the whole scan
+                failures.append(f"{name}: {exc}")
                 if progress:
                     progress(f"{name} failed: {exc}")
         return ScanReport(
@@ -171,4 +176,5 @@ class Scanner:
             capacity=estimate_capacity(drive, items),
             was_elevated=ctx.is_elevated,
             scanned_at=ctx.now,
+            failures=failures,
         )

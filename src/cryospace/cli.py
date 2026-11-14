@@ -99,6 +99,13 @@ def render(report: ScanReport, lang: str) -> str:
                 lines.append(f"      ⚠ {_t(item.caveat, lang)}")
         lines.append("")
 
+    if report.failures:
+        lines.append(
+            "⚠ 以下检查出错，结果中缺少这部分：" if zh else "⚠ These checks failed and are missing:"
+        )
+        lines.extend(f"    {f}" for f in report.failures)
+        lines.append("")
+
     c = report.capacity
     avg = gb(c.average_game_bytes)
     if zh:
@@ -180,5 +187,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     report = Scanner.create_default(args.deep).run(ctx)
     print(render(report, lang))
     if args.json:
-        Path(args.json).write_text(report.to_json(), encoding="utf-8")
+        try:
+            Path(args.json).write_text(report.to_json(), encoding="utf-8")
+        except OSError as exc:
+            print(f"cryospace: cannot write {args.json}: {exc.strerror}", file=sys.stderr)
+            return 1
     return 0

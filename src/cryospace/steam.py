@@ -84,7 +84,10 @@ def _load_last_played(steam_root: Path) -> dict[int, datetime]:
             raw = vdf.get_str(info, "LastPlayed")
             if not (app_id.isdigit() and raw and raw.isdigit() and int(raw) > 0):
                 continue
-            when = datetime.fromtimestamp(int(raw), UTC)
+            try:
+                when = datetime.fromtimestamp(int(raw), UTC)
+            except (ValueError, OverflowError, OSError):
+                continue  # corrupt timestamp
             if int(app_id) not in result or when > result[int(app_id)]:
                 result[int(app_id)] = when
     return result

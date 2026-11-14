@@ -96,3 +96,12 @@ def test_corrupt_manifest_is_skipped(fake_steam: Path) -> None:
     lib2 = fake_steam.parent / "Library2"
     _write(lib2 / "steamapps" / "appmanifest_5.acf", '"AppState" { "appid" ')
     assert [g.app_id for g in steam.load_games(fake_steam)] == [289070]
+
+
+def test_absurd_last_played_is_ignored(fake_steam: Path) -> None:
+    _write(
+        fake_steam / "userdata" / "123" / "config" / "localconfig.vdf",
+        '"UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" { '
+        '"289070" { "LastPlayed" "99999999999999999" } } } } } }',
+    )
+    assert steam.load_games(fake_steam)[0].last_played is None

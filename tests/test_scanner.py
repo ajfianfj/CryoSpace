@@ -137,3 +137,19 @@ def test_report_to_json_roundtrips_basic_fields(make_ctx: MakeCtx) -> None:
     assert data["items"][0]["id"] == "a"
     assert data["items"][0]["category"] == "safe_delete"
     assert data["capacity"]["reclaim_default_bytes"] == GB
+
+
+def test_failed_sources_are_recorded_in_report(make_ctx: MakeCtx) -> None:
+    report = Scanner([BrokenSource()]).run_with_drive(make_ctx(drive="C"), _drive(0))
+    assert report.failures == ["BrokenSource: boom"]
+
+
+def test_drive_summary_survives_broken_steam(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def boom(root: Path) -> list[steam.SteamGame]:
+        raise ValueError("corrupt")
+
+    monkeypatch.setattr(steam, "load_games", boom)
+    summary = DriveSummary.for_drive(tmp_path.drive[:1], steam_root=Path("x"))
+    assert summary.steam_game_count == 0

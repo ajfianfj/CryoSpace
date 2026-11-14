@@ -97,7 +97,7 @@ class WindowsOldSource:
         folder = _sysdrive_root(ctx) / "Windows.old"
         if not folder.is_dir():
             return
-        r = measure(folder)
+        r = measure(folder, dedupe_hardlinks=True)
         if r.access_denied:
             if not ctx.is_elevated:
                 yield _item(
