@@ -1,0 +1,25 @@
+"libraryfolders"
+{
+	"0"
+	{
+		"path"		"C:\\Program Files (x86)\\Steam"
+		"label"		""
+		"contentid"		"6045425405478066411"
+		"totalsize"		"0"
+		"apps"
+		{
+			"228980"		"233591553"
+		}
+	}
+	"1"
+	{
+		"path"		"E:\\Steam"
+		"label"		""
+		"contentid"		"3209438493044389119"
+		"totalsize"		"1000202039296"
+		"apps"
+		{
+			"289070"		"21361915373"
+		}
+	}
+}
