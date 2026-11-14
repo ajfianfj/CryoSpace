@@ -1,0 +1,96 @@
+import json
+from pathlib import Path
+
+import pytest
+from conftest import MakeCtx
+from test_scanner import GB, FixedSource, _item
+
+from cryospace import cli
+from cryospace.model import Category, ScanContext, ScanItem, Status, Text
+from cryospace.scanner import DriveSummary, Scanner, ScanReport
+
+
+def _report(make_ctx: MakeCtx, *items: ScanItem, elevated: bool = False) -> ScanReport:
+    drive = DriveSummary("C", 238 * GB, 27 * GB, 0, 0)
+    return Scanner([FixedSource(*items)]).run_with_drive(
+        make_ctx(drive="C", is_elevated=elevated), drive
+    )
+
+
+def test_render_zh_shows_categories_items_and_capacity(make_ctx: MakeCtx) -> None:
+    caveat_item = ScanItem(
+        "shader", Category.SHADER_CACHE, Text("着色器缓存", "Shader cache"),
+        Text("会重新生成。", "Rebuilt."), 2 * GB, Status.MEASURED, False, False, "C",
+        Text("首次启动会卡顿。", "Stutters once."),
+    )
+    report = _report(
+        make_ctx,
+        _item("a", Category.SAFE_DELETE, 40 * GB, True),
+        caveat_item,
+        _item("winold", Category.SYSTEM, None, False),
+    )
+    out = cli.render(report, "zh")
+    assert "放心删" in out and "着色器缓存" in out and "系统级" in out
+    assert "☑" in out and "☐" in out
+    assert "40.0 G" in out
+    assert "首次启动会卡顿" in out
+    assert "需要管理员权限" in out
+    assert "还能再装 1 款" in out
+    assert "参考值" in out  # fallback average
+    assert "以管理员身份运行" in out
+
+
+def test_render_marks_permanent_and_other_drive(make_ctx: MakeCtx) -> None:
+    perm = ScanItem(
+        "rp", Category.SYSTEM, Text("还原点", "Restore points"), Text("x", "x"), GB,
+        Status.MEASURED, False, True, "D",
+    )
+    out = cli.render(_report(make_ctx, perm), "zh")
+    assert "[永久]" in out
+    assert "[腾出的是 D 盘]" in out
+    out_en = cli.render(_report(make_ctx, perm), "en")
+    assert "[permanent]" in out_en and "frees drive D" in out_en
+
+
+def test_render_elevated_has_no_admin_hint(make_ctx: MakeCtx) -> None:
+    out = cli.render(_report(make_ctx, elevated=True), "zh")
+    assert "以管理员身份运行" not in out
+
+
+@pytest.fixture
+def fake_scan(monkeypatch: pytest.MonkeyPatch, make_ctx: MakeCtx) -> None:
+    ctx = make_ctx(drive="C")
+    report = _report(make_ctx, _item("a", Category.SAFE_DELETE, GB, True))
+    monkeypatch.setattr(ScanContext, "for_current_machine", staticmethod(lambda d: ctx))
+
+    class FakeScanner:
+        def run(self, ctx: ScanContext, progress: object = None) -> ScanReport:
+            return report
+
+    monkeypatch.setattr(Scanner, "create_default", staticmethod(lambda deep: FakeScanner()))
+    monkeypatch.setattr(cli, "drive_exists", lambda d: d.upper() in "CE")
+
+
+def test_scan_writes_json(fake_scan: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = tmp_path / "r.json"
+    assert cli.main(["scan", "--drive", "C", "--lang", "en", "--json", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["items"][0]["id"] == "a"
+    assert "Safe to delete" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "argv", [["scan", "--drive", "Q"], ["scan", "--lang", "fr"], ["nope"], ["scan", "--drive", "CC"]]
+)
+def test_usage_errors_exit_1(fake_scan: None, argv: list[str]) -> None:
+    assert cli.main(argv) == 1
+
+
+def test_default_drive_prefers_first_steam_library(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cryospace import steam
+
+    monkeypatch.setattr(steam, "find_steam_root", lambda: Path("E:\\Steam"))
+    monkeypatch.setattr(steam, "load_library_paths", lambda r: [Path("E:\\Steam")])
+    assert cli.default_drive() == "E"
+    monkeypatch.setattr(steam, "find_steam_root", lambda: None)
+    monkeypatch.setenv("SYSTEMDRIVE", "C:")
+    assert cli.default_drive() == "C"
