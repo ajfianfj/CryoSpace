@@ -1,0 +1,24 @@
+
+Deployment Image Servicing and Management tool
+Version: 10.0.26100.1
+
+Image Version: 10.0.26100.2033
+
+[===========================100.0%==========================]
+
+Component Store (WinSxS) information:
+
+Windows Explorer Reported Size of Component Store : 8.03 GB
+
+Actual Size of Component Store : 7.83 GB
+
+    Shared with Windows : 5.94 GB
+    Backups and Disabled Features : 1.88 GB
+    Cache and Temporary Data :  512.30 MB
+
+Date of Last Cleanup : 2024-10-01 05:12:33
+
+Number of Reclaimable Packages : 2
+Component Store Cleanup Recommended : Yes
+
+The operation completed successfully.
