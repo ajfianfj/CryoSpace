@@ -28,6 +28,7 @@ cryospace = ["data/*.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["slow: real-disk timing tests"]
 
 [tool.ruff]
 line-length = 100
