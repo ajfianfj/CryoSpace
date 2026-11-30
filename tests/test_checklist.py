@@ -39,7 +39,7 @@ ITEMS = [
     _item("pip-cache", Category.SAFE_DELETE, 4 * GB, True),  # row 2
     _item("shader-nvidia", Category.SHADER_CACHE, 2 * GB, False),  # row 3
     _item("restore-points", Category.SYSTEM, 10 * GB, False, permanent=True),  # row 4
-    _item("compress-software", Category.COMPRESSION, 8 * GB, True),  # row 5, unavailable
+    _item("future-item", Category.COMPRESSION, 8 * GB, True),  # row 5, unavailable
 ]
 
 
@@ -110,7 +110,7 @@ def test_live_total_updates(make_ctx: MakeCtx) -> None:
 
 def test_nothing_available_returns_none_without_asking(make_ctx: MakeCtx) -> None:
     ask, shown = _script()
-    report = _report(make_ctx, [ITEMS[4]])  # only compress-software, not available yet
+    report = _report(make_ctx, [ITEMS[4]])  # only future-item, not available yet
     assert checklist.select(report, "zh", ask, shown.append) is None
     assert any("没有可以清理" in s for s in shown)
 

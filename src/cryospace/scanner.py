@@ -63,6 +63,7 @@ class CapacityEstimate:
     reclaim_all_bytes: int
     more_games_default: int
     more_games_all: int
+    reserved_bytes: int = 0  # rebound margin kept free for compressed things (spec §6B)
 
 
 @dataclass(frozen=True)
@@ -95,7 +96,9 @@ def games_gained(free: int, reclaim: int, average: int) -> int:
     return max(0, (free + reclaim) // average - free // average)
 
 
-def estimate_capacity(drive: DriveSummary, items: Iterable[ScanItem]) -> CapacityEstimate:
+def estimate_capacity(
+    drive: DriveSummary, items: Iterable[ScanItem], reserved_bytes: int = 0
+) -> CapacityEstimate:
     if drive.steam_game_count >= MIN_GAMES_FOR_AVERAGE:
         average, fallback = drive.steam_games_bytes // drive.steam_game_count, False
     else:
@@ -104,13 +107,15 @@ def estimate_capacity(drive: DriveSummary, items: Iterable[ScanItem]) -> Capacit
     # Uninstalling a game you want doesn't help you "fit more games".
     reclaim_all = sum(i.bytes or 0 for i in here if i.category is not Category.UNINSTALL)
     reclaim_default = sum(i.bytes or 0 for i in here if i.default_checked)
+    usable = max(0, drive.free_bytes - reserved_bytes)
     return CapacityEstimate(
         average_game_bytes=average,
         average_is_fallback=fallback,
         reclaim_default_bytes=reclaim_default,
         reclaim_all_bytes=reclaim_all,
-        more_games_default=games_gained(drive.free_bytes, reclaim_default, average),
-        more_games_all=games_gained(drive.free_bytes, reclaim_all, average),
+        more_games_default=games_gained(usable, reclaim_default, average),
+        more_games_all=games_gained(usable, reclaim_all, average),
+        reserved_bytes=reserved_bytes,
     )
 
 
@@ -151,11 +156,19 @@ class Scanner:
             ]
         )
 
-    def run(self, ctx: ScanContext, progress: Progress | None = None) -> ScanReport:
-        return self.run_with_drive(ctx, DriveSummary.for_drive(ctx.drive, ctx.steam_root), progress)
+    def run(
+        self, ctx: ScanContext, progress: Progress | None = None, reserved_bytes: int = 0
+    ) -> ScanReport:
+        return self.run_with_drive(
+            ctx, DriveSummary.for_drive(ctx.drive, ctx.steam_root), progress, reserved_bytes
+        )
 
     def run_with_drive(
-        self, ctx: ScanContext, drive: DriveSummary, progress: Progress | None = None
+        self,
+        ctx: ScanContext,
+        drive: DriveSummary,
+        progress: Progress | None = None,
+        reserved_bytes: int = 0,
     ) -> ScanReport:
         items: list[ScanItem] = []
         failures: list[str] = []
@@ -173,7 +186,7 @@ class Scanner:
             drive=drive,
             items=items,
             totals=category_totals(items),
-            capacity=estimate_capacity(drive, items),
+            capacity=estimate_capacity(drive, items, reserved_bytes),
             was_elevated=ctx.is_elevated,
             scanned_at=ctx.now,
             failures=failures,

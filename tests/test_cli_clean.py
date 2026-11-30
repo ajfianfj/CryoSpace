@@ -59,7 +59,7 @@ def world(monkeypatch: pytest.MonkeyPatch, make_ctx: MakeCtx, tmp_path: Path) ->
         _mk("shader-nvidia", Category.SHADER_CACHE, False, paths=(str(tmp_path / "nv"),)),
         _mk("hiberfil-reduced", Category.SYSTEM, False),
         _mk("restore-points", Category.SYSTEM, False, permanent=True),
-        _mk("compress-software", Category.COMPRESSION, True),
+        _mk("future-item", Category.COMPRESSION, True),
     ]
     report = Scanner([FixedSource(*items)]).run_with_drive(
         make_ctx(drive="C"), DriveSummary("C", 238 * GB, 27 * GB, 0, 0)
@@ -111,7 +111,7 @@ def test_defaults_never_include_shader_caches(
     out = capsys.readouterr().out
     assert "Title-pip-cache" in out
     assert "Title-shader-nvidia" not in out
-    assert "Title-compress-software" not in out
+    assert "Title-future-item" not in out
 
 
 def test_clean_permanent_without_yes_exits_1(
@@ -122,7 +122,7 @@ def test_clean_permanent_without_yes_exits_1(
     assert world.runner.calls == []
 
 
-@pytest.mark.parametrize("item", ["nope", "compress-software"])
+@pytest.mark.parametrize("item", ["nope", "future-item"])
 def test_clean_unknown_or_unavailable_item_exits_1(world: CleanWorld, item: str) -> None:
     assert cli.main(["clean", "--items", item]) == 1
 

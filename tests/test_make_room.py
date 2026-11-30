@@ -36,7 +36,7 @@ ITEMS = [
     _i("shader-nvidia", Category.SHADER_CACHE, 2 * GB),
     _i("hiberfil-reduced", Category.SYSTEM, 3 * GB),
     _i("restore-points", Category.SYSTEM, 10 * GB, permanent=True),
-    _i("compress-software", Category.COMPRESSION, 8 * GB, checked=True),  # not available
+    _i("future-item", Category.COMPRESSION, 8 * GB, checked=True),  # not available
     _i("uninstall-1", Category.UNINSTALL, 20 * GB, permanent=True),
     _i("uninstall-2", Category.UNINSTALL, 80 * GB, permanent=True),
     _i("windows-temp", Category.SAFE_DELETE, 9 * GB, checked=True, drive="D"),  # other drive
@@ -89,7 +89,7 @@ def test_not_enough_even_with_everything(make_ctx: MakeCtx) -> None:
 def test_other_drive_and_unavailable_items_excluded(make_ctx: MakeCtx) -> None:
     plan = plan_room(_report(make_ctx, 0), 500 * GB)
     assert "windows-temp" not in plan.suggested
-    assert "compress-software" not in plan.suggested
+    assert "future-item" not in plan.suggested
 
 
 def test_chooses_drive() -> None:

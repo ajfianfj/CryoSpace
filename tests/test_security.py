@@ -109,11 +109,19 @@ def test_child_execute_skips_non_admin_items(tmp_path: Path) -> None:
     assert kept.exists()
 
 
-def test_admin_file_items_ignore_plan_paths_and_age(tmp_path: Path) -> None:
+def test_admin_file_items_ignore_plan_paths_and_age(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     victim = write_file(tmp_path / "victim" / "precious.txt", 100)
+    fake_windows = tmp_path / "Windows"
+    old = write_file(fake_windows / "Temp" / "old.tmp", 100)  # 30 days old
+    monkeypatch.setattr(
+        actions, "_windows_folder", lambda *parts: lambda: [Path(fake_windows, *parts)]
+    )
     for item_id in ("windows-temp", "wu-download"):
         act(item_id).run(item(item_id, (str(tmp_path / "victim"),), 0), make_env())
-    assert victim.exists()
+    assert victim.exists()  # the plan's path was ignored
+    assert not old.exists()  # the action's own folder was cleaned
 
 
 def test_stored_undo_from_child_result_is_replaced(tmp_path: Path) -> None:

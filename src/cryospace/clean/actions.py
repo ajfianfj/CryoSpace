@@ -367,6 +367,86 @@ class WindowsOldAction:
         return ActionResult(item.id, Outcome.DONE, max(0, after - before))
 
 
+def data_dir(env: ExecEnv) -> Path:
+    """CryoSpace's data folder for the user the plan belongs to (the elevated copy may run
+    as another administrator account)."""
+    import os
+
+    if env.profile is not None:
+        return env.profile / "AppData" / "Local" / "CryoSpace"
+    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CryoSpace"
+
+
+def software_folders(env: ExecEnv) -> list[Path]:
+    """The program folders to compress, derived here from the exclusion rules — never taken
+    from the plan, so a tampered plan can't point an elevated copy elsewhere."""
+    import os
+
+    from cryospace.model import ScanContext
+    from cryospace.sources.software import SoftwareCompressionEstimateSource
+
+    local = str(data_dir(env).parent)
+    scan_env = {k: v for k in ("PROGRAMFILES", "PROGRAMFILES(X86)") if (v := os.environ.get(k))}
+    scan_env["LOCALAPPDATA"] = local
+    scan_env["SYSTEMDRIVE"] = f"{env.system_drive}:"
+    ctx = ScanContext(
+        drive=env.system_drive,
+        env=scan_env,
+        is_elevated=env.is_elevated,
+        runner=env.runner,
+        steam_root=env.steam_root,
+    )
+    steam_root = str(env.steam_root).lower() if env.steam_root else None
+    return [
+        f
+        for f in SoftwareCompressionEstimateSource.load_default().program_folders(ctx)
+        if str(f).lower() != steam_root
+    ]
+
+
+class CompressSoftwareAction:
+    """Transparent compression of installed programs (spec §6A)."""
+
+    needs_admin = True  # Program Files
+
+    def run(self, item: PlanItem, env: ExecEnv) -> ActionResult:
+        from cryospace.compress.software import compress_program, soft_key
+        from cryospace.compress.state import State
+        from cryospace.settings import Settings
+
+        if not env.is_elevated:
+            return _no_admin(item)
+        folder = data_dir(env)
+        state = State.load(folder / "compressed.json")
+        settings = Settings.load(folder / "settings.json")
+        running = win32.running_exe_paths()
+        saved = compressed = skipped_running = 0
+        for program in software_folders(env):
+            result = compress_program(
+                program, settings.mode_for(soft_key(program)), state, running, now=env.now
+            )
+            if result.outcome == "compressed":
+                compressed += 1
+                saved += result.saved
+            elif result.outcome == "skipped_running":
+                skipped_running += 1
+        if compressed == 0:
+            return ActionResult(
+                item.id, Outcome.SKIPPED, None, Text("没有需要压缩的软件", "nothing to compress")
+            )
+        if skipped_running:
+            return ActionResult(
+                item.id,
+                Outcome.PARTIAL,
+                saved,
+                Text(
+                    f"{skipped_running} 个正在运行的软件已跳过",
+                    f"{skipped_running} running programs were skipped",
+                ),
+            )
+        return ActionResult(item.id, Outcome.DONE, saved)
+
+
 _ACTIONS: dict[str, Action] = {
     "user-temp": FileCleanAction(),
     "crash-dumps": FileCleanAction(),
@@ -393,6 +473,7 @@ _ACTIONS: dict[str, Action] = {
         timeout=3600,
     ),
     "restore-points": RestorePointsAction(),
+    "compress-software": CompressSoftwareAction(),
 }
 
 # Ids that get a per-library suffix such as "-e" or "-e2".

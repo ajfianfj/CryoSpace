@@ -27,6 +27,9 @@ _on_enter_dir: Callable[[str], None] | None = None
 
 NEVER_ENTER = frozenset({"steamapps"})
 
+_unlink = os.unlink
+_rmdir = os.rmdir
+
 
 @dataclass
 class DeleteResult:
@@ -76,7 +79,7 @@ def _clean_dir(
         win32.close_handle(handle)
     if not is_root:
         with contextlib.suppress(OSError):
-            os.rmdir(path)  # only succeeds when empty
+            _rmdir(path)  # only succeeds when empty
 
 
 def _clean_entry(
@@ -100,7 +103,7 @@ def _clean_entry(
     if size is None:
         size = win32.round_to_cluster(st.st_size, cluster)
     try:
-        os.unlink(entry.path)
+        _unlink(entry.path)
     except OSError:
         result.skipped_files += 1
         return

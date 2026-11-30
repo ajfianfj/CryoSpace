@@ -29,7 +29,7 @@ def _report(make_ctx: MakeCtx) -> ScanReport:
     items = [
         _scan_item("user-temp", Category.SAFE_DELETE, (r"C:\Users\me\AppData\Local\Temp",)),
         _scan_item("restore-points", Category.SYSTEM),
-        _scan_item("compress-software", Category.COMPRESSION),
+        _scan_item("future-item", Category.COMPRESSION),
     ]
     return Scanner([FixedSource(*items)]).run_with_drive(make_ctx(drive="C"), _drive(0))
 
@@ -41,8 +41,8 @@ def test_build_plan_uses_item_paths_and_rejects_unavailable_ids(make_ctx: MakeCt
     assert plan.items[0].paths == (r"C:\Users\me\AppData\Local\Temp",)
     assert plan.items[0].min_age_hours == 24
     assert plan.items[1].permanent
-    with pytest.raises(ValueError, match="compress-software"):
-        build_plan(report, ["compress-software"])
+    with pytest.raises(ValueError, match="future-item"):
+        build_plan(report, ["future-item"])
     with pytest.raises(ValueError, match="nope"):
         build_plan(report, ["nope"])
 

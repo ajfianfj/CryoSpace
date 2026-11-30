@@ -36,6 +36,10 @@ def stems(calls: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
     return [(Path(exe).stem.lower(), args) for exe, args in calls]
 
 
+def _no_open(url: str) -> None:
+    raise AssertionError(f"a test tried to open {url}")
+
+
 def make_env(**overrides: Any) -> ExecEnv:
     free = iter([10_000, 15_000])
     values: dict[str, Any] = {
@@ -49,6 +53,8 @@ def make_env(**overrides: Any) -> ExecEnv:
         "registry": FakeRegistry(),
         "profile": None,
         "sleep": lambda seconds: None,
+        "open_url": _no_open,
+        "wait_user": lambda prompt: None,
     }
     values.update(overrides)
     return ExecEnv(**values)
@@ -209,7 +215,7 @@ def test_suffixed_ids_map_to_base_action() -> None:
     assert isinstance(action_for("steam-downloading-c"), actions.SteamFileCleanAction)
 
 
-@pytest.mark.parametrize("item_id", ["compress-software", "uninstall-abc", "bogus"])
+@pytest.mark.parametrize("item_id", ["future-item", "uninstall-abc", "bogus"])
 def test_not_available_items_have_no_action(item_id: str) -> None:
     assert action_for(item_id) is None
 

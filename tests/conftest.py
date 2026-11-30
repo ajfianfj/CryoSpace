@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import tempfile as _tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -86,3 +87,55 @@ def make_ctx(fake_env: dict[str, str], tmp_path: Path) -> MakeCtx:
         return ScanContext(**values)
 
     return make
+
+
+# --- Safety net: tests must never touch the developer's real files --------------------
+#
+# 2026-11-30: a test once ran the real "compress installed software" action against the
+# real Program Files / AppData\Programs. Everything that compresses, decompresses or
+# deletes now refuses any path outside the temp folder, and every place CryoSpace keeps
+# its own data points into the test's temp folder.
+
+
+_TEMP_ROOT = os.path.normcase(os.path.realpath(_tempfile.gettempdir()))
+
+
+def _inside_temp(path: object) -> bool:
+    raw = str(path)
+    if raw.startswith("\\\\?\\"):
+        raw = raw[4:]
+    real = os.path.normcase(os.path.realpath(raw))
+    return real == _TEMP_ROOT or real.startswith(_TEMP_ROOT + os.sep)
+
+
+def _guarded(fn: Callable[..., Any], what: str) -> Callable[..., Any]:
+    def wrapper(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if not _inside_temp(path):
+            raise AssertionError(f"test tried to {what} a real file: {path}")
+        return fn(path, *args, **kwargs)
+
+    return wrapper
+
+
+@pytest.fixture(autouse=True)
+def _never_touch_real_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    from cryospace import settings, wof
+    from cryospace.clean import executor, files, history, uninstall
+    from cryospace.compress import state
+
+    monkeypatch.setattr(wof, "compress_file", _guarded(wof.compress_file, "compress"))
+    monkeypatch.setattr(wof, "decompress_file", _guarded(wof.decompress_file, "decompress"))
+    monkeypatch.setattr(files, "_unlink", _guarded(files._unlink, "delete"))
+    monkeypatch.setattr(files, "_rmdir", _guarded(files._rmdir, "remove"))
+
+    home = tmp_path_factory.mktemp("isolated-home")
+    local = home / "AppData" / "Local"
+    local.mkdir(parents=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.setattr(state, "default_path", lambda: local / "CryoSpace" / "compressed.json")
+    monkeypatch.setattr(settings, "default_path", lambda: local / "CryoSpace" / "settings.json")
+    monkeypatch.setattr(history, "default_path", lambda: local / "CryoSpace" / "history.jsonl")
+    monkeypatch.setattr(executor, "default_workdir", lambda: local / "CryoSpace" / "runs" / "t")
+    monkeypatch.setattr(uninstall, "default_backup_root", lambda: home / "Documents" / "bk")

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 from cryospace import __version__, checklist, steam, win32
@@ -24,10 +26,14 @@ from cryospace.clean.elevate import run_elevated
 from cryospace.clean.executor import RunResult
 from cryospace.clean.plan import CleanPlan, PlanItem, build_plan
 from cryospace.clean.uninstall import backup_saves, default_backup_root
+from cryospace.compress import games, software
+from cryospace.compress.software import TargetResult
+from cryospace.compress.state import State
 from cryospace.display import CATEGORY_NAMES, PERMANENT, gb, size_text
 from cryospace.make_room import choose_drive, plan_room, target_bytes, usable_drives
 from cryospace.model import Category, CommandRunner, ProcessCommandRunner, ScanContext, Text
-from cryospace.scanner import Scanner, ScanReport
+from cryospace.scanner import FALLBACK_GAME_BYTES, Scanner, ScanReport, estimate_capacity
+from cryospace.settings import Settings
 from cryospace.steam_cloud import CloudStatus, cloud_status
 from cryospace.store import fetch_requirement, parse_app_id, parse_size
 
@@ -138,6 +144,187 @@ def drive_exists(letter: str) -> bool:
     return Path(f"{letter}:\\").exists()
 
 
+def margin_for_drive(state: State, settings: Settings, drive: str) -> int:
+    """Rebound margin (spec §6B) of everything compressed on ``drive``; 0 if switched off."""
+    if not settings.rebound_margin:
+        return 0
+    letter = drive[:1].upper()
+    return sum(e.saved for e in state.entries.values() if Path(e.path).drive[:1].upper() == letter)
+
+
+def software_folders_here() -> list[Path]:
+    from cryospace.sources.software import SoftwareCompressionEstimateSource
+
+    ctx = ScanContext.for_current_machine(os.environ.get("SYSTEMDRIVE", "C:")[:1])
+    root = str(ctx.steam_root).lower() if ctx.steam_root else None
+    return [
+        f
+        for f in SoftwareCompressionEstimateSource.load_default().program_folders(ctx)
+        if str(f).lower() != root
+    ]
+
+
+OUTCOME_WORDS = {
+    "compressed": Text("已压缩", "compressed"),
+    "decompressed": Text("已解压", "decompressed"),
+    "missing": Text("已不存在，记录已删除", "gone; record removed"),
+    "skipped_never": Text("设置为不压缩，跳过", "set to never; skipped"),
+    "skipped_running": Text("正在运行，跳过", "running; skipped"),
+    "skipped_updating": Text("Steam 正在下载或更新，跳过", "Steam is updating it; skipped"),
+    "skipped_no_space": Text("空间不够做测速，跳过", "not enough space to benchmark; skipped"),
+    "skipped_low_saving": Text(
+        "压缩收益太低或会变慢，跳过", "too little saving or would load slower; skipped"
+    ),
+    "reverted_slow": Text("压缩后变慢，已自动还原", "slower after compressing; reverted"),
+    "refused": Text("不能压缩这个位置", "this location can't be compressed"),
+}
+
+
+def _print_target(name: str, result: TargetResult, lang: str) -> None:
+    word = OUTCOME_WORDS.get(result.outcome, Text(result.outcome, result.outcome)).for_lang(lang)
+    algo = f" [{result.algo.name}]" if result.algo and result.outcome == "compressed" else ""
+    saved = f"，省下 {gb(result.saved)}" if lang == "zh" else f", saved {gb(result.saved)}"
+    tail = saved if result.outcome == "compressed" else ""
+    print(f"  {name}: {word}{algo}{tail}")
+
+
+def cmd_settings(args: argparse.Namespace, lang: str) -> int:
+    zh = lang == "zh"
+    s = Settings.load()
+    if args.mode:
+        s.mode = args.mode
+    for raw in args.override or []:
+        key, sep, value = raw.partition("=")
+        if not sep or value not in ("faster", "smaller", "never", "default"):
+            print(f"cryospace: bad override: {raw}", file=sys.stderr)
+            return 1
+        if value == "default":
+            s.overrides.pop(key, None)
+        else:
+            s.overrides[key] = value
+    if args.rebound_margin:
+        s.rebound_margin = args.rebound_margin == "on"
+    if (args.mode or args.override or args.rebound_margin) and not s.save():
+        print(
+            "cryospace: 设置保存失败" if zh else "cryospace: could not save settings",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        ("压缩模式：" if zh else "Mode: ")
+        + ("更快" if s.mode == "faster" and zh else "更小" if zh else s.mode)
+    )
+    print(
+        ("更新反弹余量：" if zh else "Rebound margin: ")
+        + ("开" if s.rebound_margin and zh else "关" if zh else "on" if s.rebound_margin else "off")
+    )
+    for key, value in s.overrides.items():
+        print(f"  {key} = {value}")
+    return 0
+
+
+def cmd_status(lang: str) -> int:
+    zh = lang == "zh"
+    state, settings = State.load(), Settings.load()
+    if not state.entries:
+        print("还没有压缩过任何东西。" if zh else "Nothing has been compressed yet.")
+    for e in state.entries.values():
+        print(f"  {e.key}  {e.algo}  {gb(e.original_bytes)} → {gb(e.compressed_bytes)}  {e.path}")
+    margin = state.rebound_margin()
+    if zh:
+        state_text = "开" if settings.rebound_margin else "关（不预留）"
+        print(f"更新反弹余量：{gb(margin)}（{state_text}）")
+    else:
+        state_text = "on" if settings.rebound_margin else "off (not reserved)"
+        print(f"Rebound margin: {gb(margin)} ({state_text})")
+    for line in protection_status_lines(lang):
+        print(line)
+    return 0
+
+
+def protection_status_lines(lang: str) -> list[str]:
+    """Filled in by the full-disk protection task."""
+    return []
+
+
+def cmd_decompress(args: argparse.Namespace, lang: str) -> int:
+    state = State.load()
+    keys = list(state.entries) if args.all else [args.key] if args.key else []
+    if not keys:
+        print("cryospace: give a key (see `cryospace status`) or --all", file=sys.stderr)
+        return 1
+    code = 0
+    for key in keys:
+        result = software.decompress_target(key, state)
+        if result is None:
+            print(f"cryospace: unknown key {key}", file=sys.stderr)
+            code = 1
+            continue
+        _print_target(key, result, lang)
+    return code
+
+
+def cmd_compress(args: argparse.Namespace, lang: str) -> int:
+    zh = lang == "zh"
+    settings = Settings.load()
+    if args.mode and args.mode != settings.mode:
+        settings.mode = args.mode
+        settings.save()
+        print(("已把压缩模式改为：" if zh else "Mode set to: ") + args.mode)
+    if args.software:
+        folders = software_folders_here()
+        if args.dry_run:
+            print("演练模式，不会改动任何东西：" if zh else "Dry run, nothing will be changed:")
+            for f in folders:
+                print(f"  {f}  ({settings.mode_for(software.soft_key(f))})")
+            return 0
+        root = steam.find_steam_root()
+        plan = CleanPlan(
+            os.environ.get("SYSTEMDRIVE", "C:")[:1].upper(),
+            [
+                PlanItem(
+                    "compress-software",
+                    Text("压缩已安装的软件", "Compress installed software"),
+                    (),
+                    0,
+                    False,
+                )
+            ],
+            datetime.now(UTC),
+            str(root) if root else None,
+            str(_profile()) if _profile() else None,
+        )
+        env = env_for_plan(plan, is_admin())
+        print("正在压缩软件，可能需要几分钟……" if zh else "Compressing programs…", flush=True)
+        run = executor.run_plan(plan, env, launcher)
+        titles = {"compress-software": plan.items[0].title}
+        print(checklist.render_result(run, titles, FALLBACK_GAME_BYTES, lang))
+        return 2 if any(r.outcome is Outcome.FAILED for r in run.results) else 0
+    root = steam.find_steam_root()
+    all_games = steam.load_games(root) if root else []
+    if args.game is not None:
+        targets = [g for g in all_games if g.app_id == args.game]
+        if not targets:
+            print(f"cryospace: game {args.game} is not installed", file=sys.stderr)
+            return 1
+    else:
+        targets = all_games
+    if args.dry_run:
+        for g in targets:
+            print(f"  {g.name}  {g.install_path}  ({settings.mode_for(games.game_key(g.app_id))})")
+        return 0
+    state = State.load()
+    running = win32.running_exe_paths()
+    for g in targets:
+        print(
+            f"正在测速并压缩《{g.name}》……" if zh else f"Benchmarking and compressing {g.name}…",
+            flush=True,
+        )
+        result = games.compress_game(g, settings.mode_for(games.game_key(g.app_id)), state, running)
+        _print_target(g.name, result, lang)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="cryospace", description="Fit more Steam games on a small SSD.")
     parser.add_argument("--version", action="version", version=__version__)
@@ -162,6 +349,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="drive to make room on (default: the Steam library drive with the most free space)",
     )
     room.add_argument("--lang", choices=["zh", "en"], help="output language")
+    comp = sub.add_parser("compress", help="transparently compress programs or Steam games")
+    what = comp.add_mutually_exclusive_group(required=True)
+    what.add_argument("--software", action="store_true", help="installed programs")
+    what.add_argument("--game", type=int, metavar="APPID", help="one Steam game")
+    what.add_argument("--games", action="store_true", help="every installed Steam game")
+    comp.add_argument("--mode", choices=["faster", "smaller"], help="also saved as the default")
+    comp.add_argument("--dry-run", action="store_true", help="list what would be compressed")
+    comp.add_argument("--lang", choices=["zh", "en"], help="output language")
+    dec = sub.add_parser("decompress", help="undo compression")
+    dec.add_argument("key", nargs="?", help="a key from `cryospace status`")
+    dec.add_argument("--all", action="store_true", help="everything CryoSpace compressed")
+    dec.add_argument("--lang", choices=["zh", "en"], help="output language")
+    stat = sub.add_parser("status", help="what is compressed, and full-disk protection")
+    stat.add_argument("--lang", choices=["zh", "en"], help="output language")
+    sett = sub.add_parser("settings", help="show or change settings")
+    sett.add_argument("--mode", choices=["faster", "smaller"], help="compression mode")
+    sett.add_argument("--override", action="append", metavar="KEY=faster|smaller|never|default")
+    sett.add_argument("--rebound-margin", choices=["on", "off"], dest="rebound_margin")
+    sett.add_argument("--lang", choices=["zh", "en"], help="output language")
     undo = sub.add_parser("undo", help="undo a reversible change (hibernation, CompactOS)")
     undo.add_argument("--lang", choices=["zh", "en"], help="output language")
     return parser
@@ -235,7 +441,16 @@ def describe(item: PlanItem, env: ExecEnv) -> list[str]:
 def _scan(drive: str, deep: bool, lang: str) -> tuple[ScanContext, ScanReport]:
     print("正在扫描……" if lang == "zh" else "Scanning…", file=sys.stderr, flush=True)
     ctx = ScanContext.for_current_machine(drive)
-    return ctx, Scanner.create_default(deep).run(ctx)
+    return ctx, with_reserve(Scanner.create_default(deep).run(ctx), drive)
+
+
+def with_reserve(report: ScanReport, drive: str) -> ScanReport:
+    """Recompute "how many more games" keeping the rebound margin free (spec §6B)."""
+    reserved = margin_for_drive(State.load(), Settings.load(), drive)
+    if not reserved:
+        return report
+    capacity = estimate_capacity(report.drive, report.items, reserved)
+    return dataclasses.replace(report, capacity=capacity)
 
 
 def cmd_clean(args: argparse.Namespace, drive: str, lang: str) -> int:
@@ -624,6 +839,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _dispatch(args: argparse.Namespace, drive: str, lang: str) -> int:
+    if args.command == "compress":
+        return cmd_compress(args, lang)
+    if args.command == "decompress":
+        return cmd_decompress(args, lang)
+    if args.command == "status":
+        return cmd_status(lang)
+    if args.command == "settings":
+        return cmd_settings(args, lang)
     if args.command == "clean":
         return cmd_clean(args, drive, lang)
     if args.command == "undo":
