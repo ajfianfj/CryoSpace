@@ -32,7 +32,7 @@ def test_uninstalled_in_steam_is_done_with_size(tmp_path: Path) -> None:
     def wait(prompt: object) -> None:
         manifest.unlink()  # the user confirmed in Steam's dialog
 
-    env = make_env(steam_root=root, open_url=opened.append, wait_user=wait)
+    env = make_env(steam_root=root, is_elevated=False, open_url=opened.append, wait_user=wait)
     result = action_for("uninstall-70").run(item("uninstall-70"), env)  # type: ignore[union-attr]
     assert opened == ["steam://uninstall/70"]
     assert result.outcome is Outcome.DONE
@@ -41,7 +41,9 @@ def test_uninstalled_in_steam_is_done_with_size(tmp_path: Path) -> None:
 
 def test_user_cancelled_in_steam(tmp_path: Path) -> None:
     root, manifest = _steam(tmp_path)
-    env = make_env(steam_root=root, open_url=lambda u: None, wait_user=lambda p: None)
+    env = make_env(
+        steam_root=root, is_elevated=False, open_url=lambda u: None, wait_user=lambda p: None
+    )
     result = action_for("uninstall-70").run(item("uninstall-70"), env)  # type: ignore[union-attr]
     assert result.outcome is Outcome.SKIPPED
     assert result.freed_bytes is None
@@ -52,7 +54,9 @@ def test_user_cancelled_in_steam(tmp_path: Path) -> None:
 def test_missing_manifest_or_no_steam(tmp_path: Path) -> None:
     opened: list[str] = []
     for root in (None, tmp_path / "nothing"):
-        env = make_env(steam_root=root, open_url=opened.append, wait_user=lambda p: None)
+        env = make_env(
+            steam_root=root, is_elevated=False, open_url=opened.append, wait_user=lambda p: None
+        )
         result = action_for("uninstall-70").run(item("uninstall-70"), env)  # type: ignore[union-attr]
         assert result.outcome is Outcome.FAILED
         assert result.message is not None

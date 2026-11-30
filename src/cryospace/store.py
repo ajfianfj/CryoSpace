@@ -69,6 +69,11 @@ def _number(text: str) -> float:
     return float(text.replace(",", "."))
 
 
+def _clean_name(name: str) -> str:
+    """Remove control characters so a store name can't inject terminal escapes."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]", "", name).strip()
+
+
 def _default_opener(url: str, timeout: float) -> Any:
     request = urllib.request.Request(url, headers={"User-Agent": f"CryoSpace/{__version__}"})
     return urllib.request.urlopen(request, timeout=timeout)
@@ -99,7 +104,8 @@ def fetch_requirement(app_id: int, opener: Opener = _default_opener) -> StoreInf
     size = parse_storage(html)
     if size is None:
         return None
-    name_en = str(english.get("name") or app_id)
+    name_en = _clean_name(str(english.get("name") or app_id))
     chinese = _app_data(app_id, "schinese", opener)
-    name_zh = str(chinese.get("name")) if chinese and chinese.get("name") else name_en
+    name_zh = _clean_name(str(chinese.get("name"))) if chinese and chinese.get("name") else ""
+    name_zh = name_zh or name_en
     return StoreInfo(name_zh=name_zh, name_en=name_en, bytes=size)

@@ -21,7 +21,16 @@ POLL_SECONDS = 10  # Steam may need a moment to remove the manifest after confir
 
 NO_STEAM = Text("没有找到 Steam", "Steam was not found")
 NOT_INSTALLED = Text("这款游戏不在任何 Steam 库里", "this game is not in any Steam library")
-NOT_UNINSTALLED = Text("没有卸载（在 Steam 里取消了）", "not uninstalled (cancelled in Steam)")
+NOT_UNINSTALLED = Text(
+    "Steam 还没有卸载这款游戏（如果游戏正在运行或更新，请稍后再试）",
+    "Steam has not uninstalled it (if the game is running or updating, try later)",
+)
+ELEVATED = Text(
+    "以管理员身份运行时不卸载游戏，以免 Steam 也以管理员身份启动；"
+    "请用普通方式打开 CryoSpace 再卸载",
+    "not uninstalling while running as administrator (Steam would start as admin); "
+    "run CryoSpace normally to uninstall",
+)
 WAIT = Text(
     "已打开 Steam 的卸载窗口，请在 Steam 里确认卸载，完成后按回车继续……",
     "Steam's uninstall dialog is open; confirm it in Steam, then press Enter…",
@@ -55,6 +64,8 @@ class UninstallAction:
     def run(self, item: PlanItem, env: ExecEnv) -> ActionResult:
         if env.steam_root is None:
             return ActionResult(item.id, Outcome.FAILED, None, NO_STEAM)
+        if env.is_elevated:
+            return ActionResult(item.id, Outcome.SKIPPED, None, ELEVATED)
         app_id = _app_id(item)
         manifest = find_manifest(env, app_id)
         if manifest is None:

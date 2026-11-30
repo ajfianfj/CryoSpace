@@ -194,6 +194,16 @@ def _setup_streams() -> None:
             stream.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
 
+def interactive() -> bool:
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
+NO_CONSOLE = Text(
+    "cryospace: 卸载游戏要在 Steam 里确认，需要在交互窗口中运行",
+    "cryospace: uninstalling needs an interactive console (you confirm in Steam)",
+)
+
+
 def _profile() -> Path | None:
     raw = os.environ.get("USERPROFILE")
     return Path(raw) if raw else None
@@ -259,6 +269,9 @@ def cmd_clean(args: argparse.Namespace, drive: str, lang: str) -> int:
             else "cryospace: includes items that cannot be undone; add --yes to confirm",
             file=sys.stderr,
         )
+        return 1
+    if any(i.id.startswith("uninstall-") for i in plan.items) and not interactive():
+        print(NO_CONSOLE.for_lang(lang), file=sys.stderr)
         return 1
     by_id = {i.id: i for i in report.items}
     backups = checklist.uninstall_safety(
@@ -427,7 +440,10 @@ def _ask_requirement(game: str | None, lang: str) -> tuple[str, int] | None:
         text = None
 
 
-def make_room_flow(game: str | None, drive: str | None, lang: str) -> RunResult | None:
+def make_room_flow(
+    game: str | None, drive: str | None, lang: str
+) -> tuple[RunResult, ScanReport] | None:
+    """Returns the run and the report it was planned from (for titles), or ``None``."""
     zh = lang == "zh"
     wanted = _ask_requirement(game, lang)
     if wanted is None:
@@ -502,7 +518,7 @@ def make_room_flow(game: str | None, drive: str | None, lang: str) -> RunResult 
         print(f"现在可以安装《{name}》了。" if zh else f"You can install {name} now.")
     else:
         print(f"还差 {gb(target - after)}。" if zh else f"{gb(target - after)} still missing.")
-    return run
+    return run, report
 
 
 def double_click() -> int:
@@ -524,16 +540,22 @@ def double_click() -> int:
         _save(folder / f"CryoSpace-{stamp}.txt", text, lang)
         _save(folder / f"CryoSpace-{stamp}.json", report.to_json(), lang)
         print()
-        choice = (
-            input(
-                "请选择：1 = 一键瘦身（回车），2 = 装新游戏，帮我腾地方，q = 退出："
-                if zh
-                else "Choose: 1 = free up space (Enter), 2 = make room for a new game, q = quit: "
+        while True:
+            choice = (
+                input(
+                    "请选择：1 = 一键瘦身（回车），2 = 装新游戏，帮我腾地方，q = 退出："
+                    if zh
+                    else "Choose: 1 = free up space (Enter), 2 = make room for a new game, "
+                    "q = quit: "
+                )
+                .strip()
+                .lower()
             )
-            .strip()
-            .lower()
-        )
+            if choice in ("", "1", "2", "q"):
+                break
+            print("请输入 1、2 或 q。" if zh else "Please type 1, 2 or q.")
         run: RunResult | None = None
+        result_report = report
         if choice in ("", "1"):
             selected = checklist.select(report, lang, input, print)
             if selected:
@@ -546,10 +568,15 @@ def double_click() -> int:
                         )
                     )
         elif choice == "2":
-            run = make_room_flow(None, None, lang)
+            outcome = make_room_flow(None, None, lang)
+            if outcome is not None:
+                run, result_report = outcome
         if run is not None:
             result = checklist.render_result(
-                run, _titles(report), report.capacity.average_game_bytes, lang
+                run,
+                _titles(result_report),
+                result_report.capacity.average_game_bytes,
+                lang,
             )
             _save(folder / f"CryoSpace-{stamp}-结果.txt", result, lang)
         print()
@@ -584,6 +611,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     lang = args.lang or default_lang()
+    try:
+        return _dispatch(args, drive, lang)
+    except EOFError:
+        print(
+            "cryospace: 需要输入，但没有可用的输入"
+            if lang == "zh"
+            else "cryospace: input was needed but none is available",
+            file=sys.stderr,
+        )
+        return 1
+
+
+def _dispatch(args: argparse.Namespace, drive: str, lang: str) -> int:
     if args.command == "clean":
         return cmd_clean(args, drive, lang)
     if args.command == "undo":
@@ -593,8 +633,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if room_drive is not None and (len(room_drive) != 1 or not drive_exists(room_drive)):
             print(f"cryospace: drive not found: {args.drive}", file=sys.stderr)
             return 1
-        run = make_room_flow(args.game, room_drive, lang)
-        return 2 if run and any(r.outcome is Outcome.FAILED for r in run.results) else 0
+        outcome = make_room_flow(args.game, room_drive, lang)
+        failed = outcome and any(r.outcome is Outcome.FAILED for r in outcome[0].results)
+        return 2 if failed else 0
     _, report = _scan(drive, args.deep, lang)
     print(render(report, lang))
     if args.json:

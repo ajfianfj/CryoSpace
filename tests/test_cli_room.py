@@ -137,6 +137,7 @@ def test_uninstall_warning_phrase_required(
 
     monkeypatch.setattr(Scanner, "create_default", staticmethod(lambda deep: FakeScanner()))
     monkeypatch.setattr(cli, "_cloud_statuses", lambda r, root: {"uninstall-70": CloudStatus.NONE})
+    monkeypatch.setattr(cli, "interactive", lambda: True)
     opened: list[str] = []
     prompts = _answers(monkeypatch, "不了解")
     assert cli.main(["clean", "--items", "uninstall-70", "--yes", "--lang", "zh"]) == 1
