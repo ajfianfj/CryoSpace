@@ -25,7 +25,8 @@ def test_records_only_reversible_results(tmp_path: Path) -> None:
     entries = history.undoable(path)
     assert [e.item_id for e in entries] == ["hiberfil-reduced"]
     assert entries[0].title.zh == "缩小休眠文件"
-    assert entries[0].undo == ["powercfg", "/h", "/type", "full"]
+    assert Path(entries[0].undo[0]).stem == "powercfg"
+    assert entries[0].undo[1:] == ["/h", "/type", "full"]
 
 
 def test_failed_results_are_not_recorded(tmp_path: Path) -> None:
@@ -42,7 +43,7 @@ def test_undoable_lists_newest_not_yet_undone(tmp_path: Path) -> None:
     history.record([ActionResult("compact-os", Outcome.DONE, 1, undo=["c"])], TITLES, path)
     history.mark_undone("compact-os", path)
     entries = history.undoable(path)
-    assert [(e.item_id, e.undo) for e in entries] == [("hiberfil-reduced", ["new"])]
+    assert [e.item_id for e in entries] == ["hiberfil-reduced"]
 
 
 def test_undo_runs_command_and_marks_undone(tmp_path: Path) -> None:
@@ -52,7 +53,7 @@ def test_undo_runs_command_and_marks_undone(tmp_path: Path) -> None:
     runner = FakeRunner({"powercfg": CommandResult(0, "")})
     outcome = history.undo(entry, runner, is_elevated=True, launcher=_never, path=path)
     assert outcome is Outcome.DONE
-    assert runner.calls == [("powercfg", ["/h", "/type", "full"])]
+    assert [(Path(e).stem, a) for e, a in runner.calls] == [("powercfg", ["/h", "/type", "full"])]
     assert history.undoable(path) == []
 
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from conftest import FakeRunner, MakeCtx, write_file
-from test_actions import make_env
+from test_actions import make_env, stems
 from test_scanner import GB, FixedSource
 
 from cryospace import cli
@@ -101,7 +101,7 @@ def test_clean_dry_run_runs_nothing(world: CleanWorld, capsys: pytest.CaptureFix
     assert (world.cache / "a.whl").exists()
     assert world.runner.calls == []
     assert str(world.cache) in out
-    assert "powercfg /h /type reduced" in out
+    assert "powercfg.exe /h /type reduced" in out
 
 
 def test_defaults_never_include_shader_caches(
@@ -138,7 +138,7 @@ def test_clean_runs_plan_and_records_history(
     out = capsys.readouterr().out
     assert code == 0
     assert not (world.cache / "a.whl").exists()
-    assert ("powercfg", ["/h", "/type", "reduced"]) in world.runner.calls
+    assert ("powercfg", ["/h", "/type", "reduced"]) in stems(world.runner.calls)
     assert "实际腾出" in out
     assert [e.item_id for e in history.undoable(world.history)] == ["hiberfil-reduced"]
 
@@ -154,7 +154,7 @@ def test_double_click_flow_select_confirm_clean(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    answers = iter(["", "", ""])  # accept default ticks, confirm, press Enter to exit
+    answers = iter(["", "y", ""])  # accept default ticks, type y, press Enter to exit
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     monkeypatch.setattr(cli, "default_lang", lambda: "zh")
     assert cli.main([]) == 0
@@ -177,7 +177,7 @@ def test_double_click_quit_still_saves_report(
 def test_double_click_cancel_at_confirm_cleans_nothing(
     world: CleanWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    answers = iter(["", "n", ""])
+    answers = iter(["", "", ""])  # Enter at the confirm step must NOT start cleaning
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     assert cli.main([]) == 0
     assert (world.cache / "a.whl").exists()
@@ -186,17 +186,18 @@ def test_double_click_cancel_at_confirm_cleans_nothing(
 def test_execute_plan_hidden_command_writes_result(world: CleanWorld, tmp_path: Path) -> None:
     plan = CleanPlan(
         "C",
-        [PlanItem("pip-cache", Text("p", "p"), (str(world.cache),), 0, False)],
+        [PlanItem("hiberfil-reduced", Text("h", "h"), (), 0, False)],
         datetime.now(UTC),
         None,
         None,
     )
     plan_file, result_file = tmp_path / "plan.json", tmp_path / "result.json"
     plan.save(plan_file)
-    assert cli.main(["_execute-plan", str(plan_file), str(result_file)]) == 0
+    digest = executor.plan_digest(plan_file.read_bytes())
+    assert cli.main(["_execute-plan", str(plan_file), str(result_file), digest]) == 0
     [result] = results_from_json(result_file.read_text(encoding="utf-8"))
-    assert result.item_id == "pip-cache"
-    assert not (world.cache / "a.whl").exists()
+    assert result.item_id == "hiberfil-reduced"
+    assert ("powercfg", ["/h", "/type", "reduced"]) in stems(world.runner.calls)
 
 
 def _record_hibernation(world: CleanWorld) -> None:
@@ -220,7 +221,7 @@ def test_undo_command_runs_selected_entry(
     answers = iter(["1"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     assert cli.main(["undo", "--lang", "zh"]) == 0
-    assert ("powercfg", ["/h", "/type", "full"]) in world.runner.calls
+    assert ("powercfg", ["/h", "/type", "full"]) in stems(world.runner.calls)
     assert history.undoable(world.history) == []
     assert "缩小休眠文件" in capsys.readouterr().out
 

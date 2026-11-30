@@ -54,7 +54,11 @@ def test_admin_items_use_launcher_once_and_read_results(tmp_path: Path) -> None:
         calls.append(list(args))
         assert args[0] == "_execute-plan"
         plan = CleanPlan.from_json(Path(args[1]).read_text(encoding="utf-8"))
-        results = [ActionResult(i.id, Outcome.DONE, 7, undo=None) for i in plan.items]
+        results = [
+            ActionResult(i.id, Outcome.DONE, 7, undo=None)
+            for i in plan.items
+            if i.id == "hiberfil-reduced"
+        ]
         Path(args[2]).write_text(executor.results_to_json(results), encoding="utf-8")
         return 0
 
@@ -87,7 +91,8 @@ def test_already_elevated_runs_everything_in_process(tmp_path: Path) -> None:
     runner = FakeRunner({"powercfg": CommandResult(0, "")})
     run = run_plan(_plan(HIB), _free_env(is_elevated=True, runner=runner), _no_launch, tmp_path)
     assert run.results[0].outcome is Outcome.DONE
-    assert run.results[0].undo == ["powercfg", "/h", "/type", "full"]
+    assert run.results[0].undo is not None
+    assert run.results[0].undo[1:] == ["/h", "/type", "full"]
 
 
 def test_action_exception_becomes_failed_and_run_continues(

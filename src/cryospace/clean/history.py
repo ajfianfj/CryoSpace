@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from cryospace.clean.actions import ActionResult, Outcome
+from cryospace.clean.actions import ActionResult, Outcome, undo_command
 from cryospace.model import CommandRunner, Text
 
 Launcher = Callable[[Sequence[str]], "int | None"]
@@ -43,10 +43,11 @@ def _now() -> str:
 def record(
     results: Sequence[ActionResult], titles: Mapping[str, Text], path: Path | None = None
 ) -> None:
-    """Remember every successful result that can be reversed."""
+    """Remember every successful result that can be reversed. Only the item id is stored;
+    the undo command is always the built-in one (see ``actions.undo_command``)."""
     path = path or default_path()
     for r in results:
-        if r.undo and r.outcome in (Outcome.DONE, Outcome.PARTIAL):
+        if undo_command(r.item_id) and r.outcome in (Outcome.DONE, Outcome.PARTIAL):
             title = titles.get(r.item_id, Text(r.item_id, r.item_id))
             _append(
                 path,
@@ -54,7 +55,6 @@ def record(
                     "time": _now(),
                     "item_id": r.item_id,
                     "title": {"zh": title.zh, "en": title.en},
-                    "undo": r.undo,
                 },
             )
 
@@ -87,12 +87,15 @@ def undoable(path: Path | None = None) -> list[HistoryEntry]:
         if raw.get("undone"):
             latest[item_id] = None
             continue
+        command = undo_command(item_id)
+        if command is None:
+            continue  # not a reversible item: never trust what the file says
         try:
             latest[item_id] = HistoryEntry(
                 time=datetime.fromisoformat(raw["time"]),
                 item_id=item_id,
                 title=Text(**raw["title"]),
-                undo=[str(a) for a in raw["undo"]],
+                undo=command,
             )
         except (KeyError, TypeError, ValueError):
             continue
@@ -115,7 +118,10 @@ def undo(
         if code is None:
             return Outcome.SKIPPED_NO_ADMIN
         return Outcome.DONE if code == 0 else Outcome.FAILED
-    exe, *args = entry.undo
+    command = undo_command(entry.item_id)
+    if command is None:
+        return Outcome.FAILED
+    exe, *args = command
     result = runner.run(exe, args, UNDO_TIMEOUT)
     if not result.ok:
         return Outcome.FAILED

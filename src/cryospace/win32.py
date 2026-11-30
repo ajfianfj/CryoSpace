@@ -171,3 +171,101 @@ def set_times(path: Path | str, created: float | None, modified: float | None) -
             raise ctypes.WinError(ctypes.get_last_error())
     finally:
         _CloseHandle(handle)
+
+
+def _api_folder(fn_name: str) -> str:
+    fn = getattr(_kernel32, fn_name)
+    fn.argtypes = [wintypes.LPWSTR, wintypes.UINT]
+    fn.restype = wintypes.UINT
+    buf = ctypes.create_unicode_buffer(32768)
+    n = fn(buf, len(buf))
+    if not n:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return buf.value
+
+
+def system_directory() -> str:
+    """The real System32 folder, from the API (environment variables can be spoofed)."""
+    return _api_folder("GetSystemDirectoryW")
+
+
+def windows_directory() -> str:
+    """The real Windows folder, from the API."""
+    return _api_folder("GetSystemWindowsDirectoryW")
+
+
+def remove_restore_point(sequence_number: int) -> bool:
+    """Delete one System Restore point (needs admin). True on success."""
+    try:
+        fn = ctypes.WinDLL("srclient").SRRemoveRestorePoint
+    except (OSError, AttributeError):
+        return False
+    fn.argtypes = [wintypes.DWORD]
+    fn.restype = wintypes.DWORD
+    return int(fn(sequence_number)) == 0
+
+
+def long_name(path: Path | str) -> str:
+    """Expand 8.3 short names, e.g. ADAPTA~1 to Adaptation."""
+    fn = _kernel32.GetLongPathNameW
+    fn.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    fn.restype = wintypes.DWORD
+    buf = ctypes.create_unicode_buffer(32768)
+    n = fn(str(path), buf, len(buf))
+    return buf.value if 0 < n < len(buf) else str(path)
+
+
+class _ByHandleInfo(ctypes.Structure):
+    _fields_ = [
+        ("dwFileAttributes", wintypes.DWORD),
+        ("ftCreationTime", _FileTime),
+        ("ftLastAccessTime", _FileTime),
+        ("ftLastWriteTime", _FileTime),
+        ("dwVolumeSerialNumber", wintypes.DWORD),
+        ("nFileSizeHigh", wintypes.DWORD),
+        ("nFileSizeLow", wintypes.DWORD),
+        ("nNumberOfLinks", wintypes.DWORD),
+        ("nFileIndexHigh", wintypes.DWORD),
+        ("nFileIndexLow", wintypes.DWORD),
+    ]
+
+
+_GetFileInformationByHandle = _kernel32.GetFileInformationByHandle
+_GetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ByHandleInfo)]
+_GetFileInformationByHandle.restype = wintypes.BOOL
+
+_FILE_LIST_DIRECTORY = 0x0001
+_FILE_READ_ATTRIBUTES = 0x0080
+_SHARE_READ_WRITE = 0x1 | 0x2  # deliberately NOT FILE_SHARE_DELETE
+_FLAG_BACKUP_SEMANTICS = 0x02000000
+_FLAG_OPEN_REPARSE_POINT = 0x00200000
+_ATTR_REPARSE_POINT = 0x400
+_ATTR_DIRECTORY = 0x10
+
+
+def lock_directory(path: Path | str) -> int | None:
+    """Open a real (non-reparse) directory so it can't be renamed, moved or replaced
+    while the handle is open. Returns the handle, or ``None`` if ``path`` is not a plain
+    directory or can't be opened. Close it with :func:`close_handle`."""
+    handle = _CreateFileW(
+        long_path(path),
+        _FILE_LIST_DIRECTORY | _FILE_READ_ATTRIBUTES,
+        _SHARE_READ_WRITE,
+        None,
+        3,  # OPEN_EXISTING
+        _FLAG_BACKUP_SEMANTICS | _FLAG_OPEN_REPARSE_POINT,
+        None,
+    )
+    if handle in (None, _INVALID_HANDLE):
+        return None
+    info = _ByHandleInfo()
+    ok = _GetFileInformationByHandle(handle, ctypes.byref(info))
+    attrs = info.dwFileAttributes
+    if not ok or attrs & _ATTR_REPARSE_POINT or not attrs & _ATTR_DIRECTORY:
+        _CloseHandle(handle)
+        return None
+    return int(handle)
+
+
+def close_handle(handle: int) -> None:
+    _CloseHandle(wintypes.HANDLE(handle))

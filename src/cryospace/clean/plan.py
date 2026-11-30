@@ -81,7 +81,7 @@ class CleanPlan:
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(self.to_json(), encoding="utf-8")
+        path.write_bytes(self.to_json().encode("utf-8"))
 
 
 def build_plan(

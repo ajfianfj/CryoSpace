@@ -140,7 +140,11 @@ def select(report: ScanReport, lang: str, ask: Ask, show: Show) -> list[str] | N
         show(_screen(report, rows, ticked, lang))
 
 
-def confirm(items: Sequence[ScanItem], lang: str, ask: Ask, show: Show) -> bool:
+def confirm(
+    items: Sequence[ScanItem], lang: str, ask: Ask, show: Show, *, require_y: bool = False
+) -> bool:
+    """``require_y``: Enter alone does not confirm (double-click mode, where people are
+    used to pressing Enter to close the window)."""
     zh = lang == "zh"
     lines = ["将要清理：" if zh else "About to clean:"]
     lines += [f"  • {i.title.for_lang(lang)}  {size_text(i, lang)}" for i in items]
@@ -152,6 +156,13 @@ def confirm(items: Sequence[ScanItem], lang: str, ask: Ask, show: Show) -> bool:
         answer = ask("输入 yes 继续，其他任意键取消：" if zh else "Type yes to continue: ")
         return answer.strip().lower() == "yes"
     show("\n".join(lines))
+    if require_y:
+        answer = ask(
+            "输入 y 开始清理，其他任意键取消："
+            if zh
+            else "Type y to start, anything else cancels: "
+        )
+        return answer.strip().lower() in ("y", "yes")
     answer = ask("按回车开始，输入 n 取消：" if zh else "Press Enter to start, n to cancel: ")
     return answer.strip().lower() in ("", "y", "yes")
 

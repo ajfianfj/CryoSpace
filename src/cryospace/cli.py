@@ -272,10 +272,15 @@ def cmd_undo(lang: str) -> int:
     return 0 if outcome is Outcome.DONE else 2
 
 
-def cmd_execute_plan(plan_file: str, result_file: str) -> int:
-    """Hidden: run by the elevated copy of CryoSpace."""
-    plan = CleanPlan.from_json(Path(plan_file).read_text(encoding="utf-8"))
-    results = executor.execute(plan, env_for_plan(plan, True))
+def cmd_execute_plan(plan_file: str, result_file: str, digest: str) -> int:
+    """Hidden: run by the elevated copy of CryoSpace. Refuses a plan whose bytes don't
+    match the digest given on the (tamper-proof) UAC command line."""
+    data = Path(plan_file).read_bytes()
+    if executor.plan_digest(data) != digest:
+        print("cryospace: plan file was changed; refusing to run", file=sys.stderr)
+        return 3
+    plan = CleanPlan.from_json(data.decode("utf-8"))
+    results = executor.execute_elevated_part(plan, env_for_plan(plan, True))
     Path(result_file).write_text(executor.results_to_json(results), encoding="utf-8")
     return 0
 
@@ -319,7 +324,8 @@ def double_click() -> int:
         selected = checklist.select(report, lang, input, print)
         if selected:
             by_id = {i.id: i for i in report.items}
-            if checklist.confirm([by_id[i] for i in selected], lang, input, print):
+            chosen = [by_id[i] for i in selected]
+            if checklist.confirm(chosen, lang, input, print, require_y=True):
                 plan = build_plan(report, selected, ctx.steam_root, _profile())
                 run = _run_clean(plan, report, ctx, lang)
                 result = checklist.render_result(
@@ -344,8 +350,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not argv:
         return double_click()
     _setup_streams()
-    if argv[0] == "_execute-plan" and len(argv) == 3:
-        return cmd_execute_plan(argv[1], argv[2])
+    if argv[0] == "_execute-plan":
+        return cmd_execute_plan(*argv[1:4]) if len(argv) == 4 else 1
     if argv[0] == "_run-undo" and len(argv) == 3:
         return cmd_run_undo(argv[1], argv[2])
     try:

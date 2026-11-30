@@ -1,21 +1,27 @@
 """How each checklist item is actually freed.
 
 File items delete old files under the folders the scan measured. System items only call
-official Windows tools (spec §7): powercfg, compact, DISM, CIM via PowerShell, cleanmgr and
-the Delivery Optimization cmdlet.
+official Windows tools (spec §7): powercfg, compact, DISM, the System Restore API, cleanmgr
+and the Delivery Optimization cmdlet.
+
+Security notes (phase-2 review):
+* Tools are started by absolute path from the real System32 folder, never by bare name,
+  so a planted ``dism.exe`` next to CryoSpace.exe can't run elevated.
+* Admin-only file items ignore the paths and ages in the plan and use their own fixed
+  folders, so a tampered plan can't point an elevated delete somewhere else.
+* Undo commands are built in here; nothing read from disk is ever executed.
 """
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
 from typing import Protocol
 
-from cryospace import steam, vdf
+from cryospace import steam, vdf, win32
 from cryospace.clean.files import delete_old_files
 from cryospace.clean.plan import PlanItem
 from cryospace.model import CommandRunner, Text
@@ -39,9 +45,51 @@ class ActionResult:
     undo: list[str] | None = None
 
 
+def system32(*parts: str) -> str:
+    """Absolute path inside the real System32 folder (from the Windows API, not %PATH%)."""
+    return str(Path(win32.system_directory(), *parts))
+
+
+def powercfg() -> str:
+    return system32("powercfg.exe")
+
+
+def compact() -> str:
+    return system32("compact.exe")
+
+
+def dism() -> str:
+    return system32("dism.exe")
+
+
+def cleanmgr() -> str:
+    return system32("cleanmgr.exe")
+
+
+def powershell() -> str:
+    return system32("WindowsPowerShell", "v1.0", "powershell.exe")
+
+
+def tasklist() -> str:
+    return system32("tasklist.exe")
+
+
+# The only undo commands that exist. History entries just name the item.
+_UNDO: dict[str, Callable[[], list[str]]] = {
+    "hiberfil-reduced": lambda: [powercfg(), "/h", "/type", "full"],
+    "compact-os": lambda: [compact(), "/compactos:never"],
+}
+
+
+def undo_command(item_id: str) -> list[str] | None:
+    make = _UNDO.get(item_id)
+    return make() if make else None
+
+
 class Registry(Protocol):
     def set_dword(self, key: str, name: str, value: int) -> None: ...
     def delete_value(self, key: str, name: str) -> None: ...
+    def subkeys(self, key: str) -> list[str]: ...
 
 
 class WinRegistry:
@@ -62,6 +110,22 @@ class WinRegistry:
         except FileNotFoundError:
             pass
 
+    def subkeys(self, key: str) -> list[str]:
+        import winreg
+
+        names: list[str] = []
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as k:
+                i = 0
+                while True:
+                    try:
+                        names.append(winreg.EnumKey(k, i))
+                    except OSError:
+                        return names
+                    i += 1
+        except FileNotFoundError:
+            return names
+
 
 @dataclass
 class ExecEnv:
@@ -74,6 +138,7 @@ class ExecEnv:
     steam_running: Callable[[], bool]
     registry: Registry
     profile: Path | None
+    remove_restore_point: Callable[[int], bool] = field(default=win32.remove_restore_point)
 
     def steam_libraries(self) -> list[Path]:
         return steam.load_library_paths(self.steam_root) if self.steam_root else []
@@ -93,22 +158,36 @@ def _no_admin(item: PlanItem) -> ActionResult:
 
 
 class FileCleanAction:
-    def __init__(self, needs_admin: bool = False) -> None:
+    """Delete old files under the item's folders.
+
+    ``fixed`` (admin items): ``(folders, min_age_hours)`` decided here, not by the plan.
+    """
+
+    def __init__(
+        self,
+        needs_admin: bool = False,
+        fixed: Callable[[], tuple[list[Path], int]] | None = None,
+    ) -> None:
         self.needs_admin = needs_admin
+        self.fixed = fixed
 
     def run(self, item: PlanItem, env: ExecEnv) -> ActionResult:
         if self.needs_admin and not env.is_elevated:
             return _no_admin(item)
+        if self.fixed is not None:
+            paths, min_age_hours = self.fixed()
+        else:
+            paths, min_age_hours = [Path(p) for p in item.paths], item.min_age_hours
         cutoff = None
-        if item.min_age_hours:
-            cutoff = (env.now - timedelta(hours=item.min_age_hours)).timestamp()
+        if min_age_hours:
+            cutoff = (env.now - timedelta(hours=min_age_hours)).timestamp()
         libraries = env.steam_libraries()
         freed = skipped = 0
         refused: list[str] = []
-        for raw in item.paths:
-            r = delete_old_files(Path(raw), cutoff, libraries, env.profile)
+        for path in paths:
+            r = delete_old_files(path, cutoff, libraries, env.profile)
             if r.refused and r.refused != "missing":
-                refused.append(f"{raw}: {r.refused}")
+                refused.append(f"{path}: {r.refused}")
             freed += r.freed_bytes
             skipped += r.skipped_files
         if refused and freed == 0:
@@ -129,8 +208,15 @@ class FileCleanAction:
         return ActionResult(item.id, Outcome.DONE, freed)
 
 
+def _windows_folder(*parts: str) -> Callable[[], list[Path]]:
+    return lambda: [Path(win32.windows_directory(), *parts)]
+
+
 STEAM_RUNNING = Text("Steam 正在运行，请先退出 Steam", "Steam is running; quit Steam first")
 STEAM_DOWNLOADING = Text("有下载进行中或已暂停", "a download is in progress or paused")
+STEAM_UNKNOWN = Text(
+    "无法确认 Steam 的下载状态，为安全起见跳过", "could not check Steam downloads; skipped"
+)
 FULLY_INSTALLED = "4"
 
 
@@ -146,9 +232,11 @@ class SteamFileCleanAction(FileCleanAction):
                 try:
                     data = vdf.parse(manifest.read_text(encoding="utf-8", errors="replace"))
                 except (OSError, vdf.VdfError):
-                    continue
+                    return ActionResult(item.id, Outcome.SKIPPED, None, STEAM_UNKNOWN)
                 flags = vdf.get_str(data, "AppState", "StateFlags")
-                if flags is not None and flags != FULLY_INSTALLED:
+                if flags is None:
+                    return ActionResult(item.id, Outcome.SKIPPED, None, STEAM_UNKNOWN)
+                if flags != FULLY_INSTALLED:
                     return ActionResult(item.id, Outcome.SKIPPED, None, STEAM_DOWNLOADING)
         return super().run(item, env)
 
@@ -157,18 +245,19 @@ def _first_line(text: str) -> str:
     return next((line.strip() for line in text.splitlines() if line.strip()), "")
 
 
+def _failed(item: PlanItem, result_stdout: str, exit_code: int, timed_out: bool) -> ActionResult:
+    if timed_out:
+        return ActionResult(item.id, Outcome.FAILED, None, Text("超时", "timed out"))
+    line = _first_line(result_stdout) or f"exit code {exit_code}"
+    return ActionResult(item.id, Outcome.FAILED, None, Text(line, line))
+
+
 class CommandAction:
     needs_admin = True
 
-    def __init__(
-        self,
-        argv: Callable[[ExecEnv], Sequence[str]],
-        timeout: float = 600,
-        undo: Sequence[str] | None = None,
-    ) -> None:
+    def __init__(self, argv: Callable[[ExecEnv], Sequence[str]], timeout: float = 600) -> None:
         self.argv = argv
         self.timeout = timeout
-        self.undo = list(undo) if undo else None
 
     def run(self, item: PlanItem, env: ExecEnv) -> ActionResult:
         if not env.is_elevated:
@@ -177,31 +266,54 @@ class CommandAction:
         exe, *args = self.argv(env)
         result = env.runner.run(exe, args, self.timeout)
         after = env.free_bytes(env.system_drive)
-        if result.timed_out:
-            return ActionResult(item.id, Outcome.FAILED, None, Text("超时", "timed out"))
         if not result.ok:
-            line = _first_line(result.stdout) or f"exit code {result.exit_code}"
-            return ActionResult(item.id, Outcome.FAILED, None, Text(line, line))
-        return ActionResult(item.id, Outcome.DONE, max(0, after - before), undo=self.undo)
+            return _failed(item, result.stdout, result.exit_code, result.timed_out)
+        return ActionResult(
+            item.id, Outcome.DONE, max(0, after - before), undo=undo_command(item.id)
+        )
 
 
 def _powershell(script: str) -> list[str]:
-    return ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
+    return [powershell(), "-NoProfile", "-NonInteractive", "-Command", script]
 
 
-def restore_points_script(system_drive: str) -> str:
-    """Delete every restore point on the system drive except the newest one."""
-    letter = system_drive[:1].upper()
-    return (
-        f"$v = (Get-CimInstance Win32_Volume -Filter \"DriveLetter='{letter}:'\").DeviceID; "
-        "Get-CimInstance Win32_ShadowCopy | Where-Object VolumeName -eq $v | "
-        "Sort-Object InstallDate | Select-Object -SkipLast 1 | Remove-CimInstance"
-    )
+LIST_RESTORE_POINTS = (
+    "Get-CimInstance -Namespace root/default -ClassName SystemRestore | "
+    "ForEach-Object { $_.SequenceNumber }"
+)
+
+
+class RestorePointsAction:
+    """Delete System Restore points, keeping the newest one.
+
+    Uses the System Restore API (SRRemoveRestorePoint) so only restore points are removed,
+    never shadow copies made by backup software.
+    """
+
+    needs_admin = True
+
+    def run(self, item: PlanItem, env: ExecEnv) -> ActionResult:
+        if not env.is_elevated:
+            return _no_admin(item)
+        before = env.free_bytes(env.system_drive)
+        exe, *args = _powershell(LIST_RESTORE_POINTS)
+        result = env.runner.run(exe, args, 120)
+        if not result.ok:
+            return _failed(item, result.stdout, result.exit_code, result.timed_out)
+        numbers = sorted(int(n) for n in result.stdout.split() if n.strip().isdigit())
+        failures = [n for n in numbers[:-1] if not env.remove_restore_point(n)]
+        after = env.free_bytes(env.system_drive)
+        freed = max(0, after - before)
+        if failures:
+            text = f"{len(failures)} 个还原点没能删除", f"{len(failures)} restore points remain"
+            return ActionResult(item.id, Outcome.PARTIAL, freed, Text(*text))
+        return ActionResult(item.id, Outcome.DONE, freed)
 
 
 VOLUME_CACHES = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches"
-PREVIOUS_INSTALLS_KEY = VOLUME_CACHES + r"\Previous Installations"
-SAGE_ID = 42
+PREVIOUS_INSTALLS = "Previous Installations"
+PREVIOUS_INSTALLS_KEY = VOLUME_CACHES + "\\" + PREVIOUS_INSTALLS
+SAGE_ID = 7341  # an unusual slot; every other handler's flag for it is cleared first
 STATE_FLAGS = f"StateFlags{SAGE_ID:04d}"
 
 
@@ -216,10 +328,15 @@ class WindowsOldAction:
     def run(self, item: PlanItem, env: ExecEnv) -> ActionResult:
         if not env.is_elevated:
             return _no_admin(item)
+        # Make sure this slot selects ONLY "Previous Installations": a handler such as
+        # DownloadsFolder left enabled for the slot would delete the user's Downloads.
+        for name in env.registry.subkeys(VOLUME_CACHES):
+            if name.lower() != PREVIOUS_INSTALLS.lower():
+                env.registry.delete_value(VOLUME_CACHES + "\\" + name, STATE_FLAGS)
         before = env.free_bytes(env.system_drive)
         try:
             env.registry.set_dword(PREVIOUS_INSTALLS_KEY, STATE_FLAGS, 2)
-            result = env.runner.run("cleanmgr", [f"/sagerun:{SAGE_ID}"], 3600)
+            result = env.runner.run(cleanmgr(), [f"/sagerun:{SAGE_ID}"], 3600)
         finally:
             env.registry.delete_value(PREVIOUS_INSTALLS_KEY, STATE_FLAGS)
         after = env.free_bytes(env.system_drive)
@@ -235,10 +352,6 @@ class WindowsOldAction:
         return ActionResult(item.id, Outcome.DONE, max(0, after - before))
 
 
-def _fixed(*argv: str) -> Callable[[ExecEnv], Sequence[str]]:
-    return lambda env: argv
-
-
 _ACTIONS: dict[str, Action] = {
     "user-temp": FileCleanAction(),
     "crash-dumps": FileCleanAction(),
@@ -248,26 +361,23 @@ _ACTIONS: dict[str, Action] = {
     "shader-nvidia": FileCleanAction(),
     "shader-amd": FileCleanAction(),
     "shader-d3d": FileCleanAction(),
-    "windows-temp": FileCleanAction(needs_admin=True),
-    "wu-download": FileCleanAction(needs_admin=True),
+    "windows-temp": FileCleanAction(
+        needs_admin=True, fixed=lambda: (_windows_folder("Temp")(), 24)
+    ),
+    "wu-download": FileCleanAction(
+        needs_admin=True,
+        fixed=lambda: (_windows_folder("SoftwareDistribution", "Download")(), 72),
+    ),
     "delivery-opt": CommandAction(
         lambda env: _powershell("Delete-DeliveryOptimizationCache -Force")
     ),
-    "hiberfil-reduced": CommandAction(
-        _fixed("powercfg", "/h", "/type", "reduced"), undo=["powercfg", "/h", "/type", "full"]
-    ),
-    "compact-os": CommandAction(
-        _fixed("compact", "/compactos:always"),
-        timeout=3600,
-        undo=["compact", "/compactos:never"],
-    ),
+    "hiberfil-reduced": CommandAction(lambda env: [powercfg(), "/h", "/type", "reduced"]),
+    "compact-os": CommandAction(lambda env: [compact(), "/compactos:always"], timeout=3600),
     "winsxs-cleanup": CommandAction(
-        _fixed("dism", "/Online", "/Cleanup-Image", "/StartComponentCleanup", "/ResetBase"),
+        lambda env: [dism(), "/Online", "/Cleanup-Image", "/StartComponentCleanup", "/ResetBase"],
         timeout=3600,
     ),
-    "restore-points": CommandAction(
-        lambda env: _powershell(restore_points_script(env.system_drive))
-    ),
+    "restore-points": RestorePointsAction(),
 }
 
 # Ids that get a per-library suffix such as "-e" or "-e2".
@@ -289,12 +399,13 @@ def action_for(item_id: str) -> Action | None:
     return None
 
 
-def steam_is_running() -> bool:
-    if sys.platform != "win32":
-        return False
+def steam_is_running(runner: CommandRunner | None = None) -> bool:
+    """True if Steam is running — and also if we can't tell (fail closed)."""
     from cryospace.model import ProcessCommandRunner
 
-    out = (
-        ProcessCommandRunner().run("tasklist", ["/FI", "IMAGENAME eq steam.exe", "/NH"], 15).stdout
+    result = (runner or ProcessCommandRunner()).run(
+        tasklist(), ["/FI", "IMAGENAME eq steam.exe", "/NH"], 15
     )
-    return "steam.exe" in out.lower()
+    if not result.ok:
+        return True
+    return "steam.exe" in result.stdout.lower()

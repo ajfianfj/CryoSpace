@@ -17,6 +17,10 @@ from cryospace.model import CommandResult, Text
 class FakeRegistry:
     values: dict[tuple[str, str], int] = field(default_factory=dict)
     log: list[str] = field(default_factory=list)
+    subkey_names: list[str] = field(default_factory=list)
+
+    def subkeys(self, key: str) -> list[str]:
+        return self.subkey_names
 
     def set_dword(self, key: str, name: str, value: int) -> None:
         self.values[(key, name)] = value
@@ -25,6 +29,11 @@ class FakeRegistry:
     def delete_value(self, key: str, name: str) -> None:
         self.values.pop((key, name), None)
         self.log.append(f"delete {name}")
+
+
+def stems(calls: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
+    """Runner calls with the executable reduced to its name (tools use full paths)."""
+    return [(Path(exe).stem.lower(), args) for exe, args in calls]
 
 
 def make_env(**overrides: Any) -> ExecEnv:
@@ -118,7 +127,7 @@ def test_command_action_runs_exact_argv_and_reports_delta(item_id: str) -> None:
     exe, args = COMMANDS[item_id]
     runner = FakeRunner({exe: CommandResult(0, "ok")})
     result = act(item_id).run(item(item_id), make_env(runner=runner))
-    assert runner.calls == [(exe, args)]
+    assert stems(runner.calls) == [(exe, args)]
     assert result.outcome is Outcome.DONE
     assert result.freed_bytes == 5_000
 
@@ -139,19 +148,9 @@ def test_hibernation_and_compact_os_carry_undo() -> None:
     runner = FakeRunner({"powercfg": CommandResult(0, ""), "compact": CommandResult(0, "")})
     hib = act("hiberfil-reduced").run(item("hiberfil-reduced"), make_env(runner=runner))
     cos = act("compact-os").run(item("compact-os"), make_env(runner=runner))
-    assert hib.undo == ["powercfg", "/h", "/type", "full"]
-    assert cos.undo == ["compact", "/compactos:never"]
-
-
-def test_restore_points_script_keeps_newest_and_targets_system_drive() -> None:
-    runner = FakeRunner({"powershell": CommandResult(0, "")})
-    act("restore-points").run(item("restore-points"), make_env(runner=runner, system_drive="D"))
-    [(exe, args)] = runner.calls
-    script = args[-1]
-    assert exe == "powershell"
-    assert "-SkipLast 1" in script
-    assert "DriveLetter='D:'" in script
-    assert "Remove-CimInstance" in script
+    assert hib.undo is not None and cos.undo is not None
+    assert Path(hib.undo[0]).stem == "powercfg" and hib.undo[1:] == ["/h", "/type", "full"]
+    assert Path(cos.undo[0]).stem == "compact" and cos.undo[1:] == ["/compactos:never"]
 
 
 def test_windows_old_clears_registry_value_even_on_failure(tmp_path: Path) -> None:
@@ -164,8 +163,8 @@ def test_windows_old_clears_registry_value_even_on_failure(tmp_path: Path) -> No
     assert isinstance(action, actions.WindowsOldAction)
     action.system_root = lambda env: sysdrive  # type: ignore[method-assign]
     result = action.run(item("windows-old"), env)
-    assert runner.calls == [("cleanmgr", ["/sagerun:42"])]
-    assert reg.log == ["set StateFlags0042", "delete StateFlags0042"]
+    assert stems(runner.calls) == [("cleanmgr", [f"/sagerun:{actions.SAGE_ID}"])]
+    assert reg.log == [f"set {actions.STATE_FLAGS}", f"delete {actions.STATE_FLAGS}"]
     assert result.outcome is Outcome.FAILED  # folder still there
 
 

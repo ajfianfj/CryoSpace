@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import json
 import shutil
 from collections.abc import Callable, Sequence
@@ -23,7 +25,15 @@ from cryospace.clean.elevate import elevated_command, run_elevated
 from cryospace.clean.plan import CleanPlan, PlanItem
 from cryospace.model import ProcessCommandRunner, Text
 
-__all__ = ["RunResult", "action_for", "elevated_command", "execute", "run_plan"]
+__all__ = [
+    "RunResult",
+    "action_for",
+    "elevated_command",
+    "execute",
+    "execute_elevated_part",
+    "plan_digest",
+    "run_plan",
+]
 
 Launcher = Callable[[Sequence[str]], "int | None"]
 
@@ -124,6 +134,17 @@ def _drives(plan: CleanPlan, env: ExecEnv) -> list[str]:
     return list(dict.fromkeys([plan.drive.upper(), env.system_drive.upper()]))
 
 
+def execute_elevated_part(plan: CleanPlan, env: ExecEnv) -> list[ActionResult]:
+    """What the elevated copy runs: ONLY the items that need admin. Everything else runs
+    in the user's own unelevated process, so admin rights never touch user-writable
+    folders."""
+    return execute(plan, env, only=lambda a: a.needs_admin)
+
+
+def plan_digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def run_plan(
     plan: CleanPlan, env: ExecEnv, launcher: Launcher = run_elevated, workdir: Path | None = None
 ) -> RunResult:
@@ -134,33 +155,34 @@ def run_plan(
     if env.is_elevated or not any(_needs_admin(i) for i in plan.items):
         results = execute(plan, env)
     else:
+        done = {r.item_id: r for r in execute(plan, env, only=lambda a: not a.needs_admin)}
         workdir = workdir or default_workdir()
         workdir.mkdir(parents=True, exist_ok=True)
         plan_file, result_file = workdir / "plan.json", workdir / "result.json"
-        plan.save(plan_file)
-        code = launcher(["_execute-plan", str(plan_file), str(result_file)])
-        if code is None:  # UAC declined: do what we can without admin
-            done = {r.item_id: r for r in execute(plan, env, only=lambda a: not a.needs_admin)}
-            results = [
-                done.get(i.id)
-                or ActionResult(
-                    i.id,
-                    Outcome.SKIPPED_NO_ADMIN,
-                    None,
-                    Text("没有获得管理员授权", "administrator permission was not given"),
-                )
-                for i in plan.items
-            ]
+        result_file.unlink(missing_ok=True)
+        data = plan.to_json().encode("utf-8")
+        plan_file.write_bytes(data)
+        # The digest travels in the UAC command line, which can't be changed after the
+        # prompt; the elevated copy refuses a plan file that was swapped in the meantime.
+        code = launcher(["_execute-plan", str(plan_file), str(result_file), plan_digest(data)])
+        admin_ids = {i.id for i in plan.items if _needs_admin(i)}
+        if code is None:
+            missing = ActionResult(
+                "",
+                Outcome.SKIPPED_NO_ADMIN,
+                None,
+                Text("没有获得管理员授权", "administrator permission was not given"),
+            )
         else:
             elevated_used = True
+            missing = ActionResult("", Outcome.FAILED, None, NO_RESULT)
             try:
-                results = results_from_json(result_file.read_text(encoding="utf-8"))
-            except (OSError, ValueError, KeyError):
-                done = {r.item_id: r for r in execute(plan, env, only=lambda a: not a.needs_admin)}
-                results = [
-                    done.get(i.id) or ActionResult(i.id, Outcome.FAILED, None, NO_RESULT)
-                    for i in plan.items
-                ]
+                for r in results_from_json(result_file.read_text(encoding="utf-8")):
+                    if r.item_id in admin_ids:
+                        done[r.item_id] = r
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        results = [done.get(i.id) or dataclasses.replace(missing, item_id=i.id) for i in plan.items]
 
     after = {d: env.free_bytes(d) for d in drives}
     return RunResult(plan.drive, results, before, after, elevated_used)

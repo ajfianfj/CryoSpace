@@ -2,6 +2,9 @@
 
 * The folder must pass :func:`cryospace.clean.guard.check_root` first.
 * Junctions and symbolic links are never followed (links themselves are left alone).
+* Every folder is held open while it is cleaned, without delete sharing, so nobody can
+  rename it and put a junction in its place halfway through (a classic cleaner attack).
+* Folders named ``steamapps`` are never entered: game files are never deleted.
 * Files that are in use or protected are skipped, not forced.
 * The folder itself is kept; sub-folders that end up empty are removed.
 """
@@ -11,13 +14,18 @@ from __future__ import annotations
 import contextlib
 import os
 import stat
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from cryospace import win32
 from cryospace.clean.guard import check_root
 from cryospace.sizer import is_old
+
+# Test seam: called with each folder's path right after it has been locked.
+_on_enter_dir: Callable[[str], None] | None = None
+
+NEVER_ENTER = frozenset({"steamapps"})
 
 
 @dataclass
@@ -49,35 +57,51 @@ def delete_old_files(
 def _clean_dir(
     path: str, cutoff: float | None, cluster: int, result: DeleteResult, *, is_root: bool
 ) -> None:
-    try:
-        entries = list(os.scandir(path))
-    except OSError:
+    handle = win32.lock_directory(path)
+    if handle is None:  # became a junction, vanished, or can't be opened
+        result.skipped_files += 1
         return
-    for entry in entries:
+    try:
+        if _on_enter_dir is not None:
+            _on_enter_dir(path)
         try:
-            st = entry.stat(follow_symlinks=False)
+            entries = list(os.scandir(path))
         except OSError:
             result.skipped_files += 1
-            continue
-        reparse = bool(st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-        if entry.is_dir(follow_symlinks=False):
-            if not reparse:
-                _clean_dir(entry.path, cutoff, cluster, result, is_root=False)
-            continue
-        if entry.is_symlink():
-            continue
-        if cutoff is not None and not is_old(st, cutoff):
-            continue
-        size = win32.allocated_size(entry.path)
-        if size is None:
-            size = win32.round_to_cluster(st.st_size, cluster)
-        try:
-            os.unlink(entry.path)
-        except OSError:
-            result.skipped_files += 1
-            continue
-        result.freed_bytes += size
-        result.deleted_files += 1
+            return
+        for entry in entries:
+            _clean_entry(entry, cutoff, cluster, result)
+    finally:
+        win32.close_handle(handle)
     if not is_root:
         with contextlib.suppress(OSError):
             os.rmdir(path)  # only succeeds when empty
+
+
+def _clean_entry(
+    entry: os.DirEntry[str], cutoff: float | None, cluster: int, result: DeleteResult
+) -> None:
+    try:
+        st = entry.stat(follow_symlinks=False)
+    except OSError:
+        result.skipped_files += 1
+        return
+    reparse = bool(st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    if entry.is_dir(follow_symlinks=False):
+        if not reparse and entry.name.lower() not in NEVER_ENTER:
+            _clean_dir(entry.path, cutoff, cluster, result, is_root=False)
+        return
+    if entry.is_symlink():
+        return
+    if cutoff is not None and not is_old(st, cutoff):
+        return
+    size = win32.allocated_size(entry.path)
+    if size is None:
+        size = win32.round_to_cluster(st.st_size, cluster)
+    try:
+        os.unlink(entry.path)
+    except OSError:
+        result.skipped_files += 1
+        return
+    result.freed_bytes += size
+    result.deleted_files += 1
