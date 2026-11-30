@@ -269,3 +269,39 @@ def lock_directory(path: Path | str) -> int | None:
 
 def close_handle(handle: int) -> None:
     _CloseHandle(wintypes.HANDLE(handle))
+
+
+def running_exe_paths() -> set[str]:
+    """Full paths (``os.path.normcase``) of every running process we may query."""
+    import os
+
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    pids = (wintypes.DWORD * 4096)()
+    needed = wintypes.DWORD()
+    if not psapi.EnumProcesses(ctypes.byref(pids), ctypes.sizeof(pids), ctypes.byref(needed)):
+        return set()
+    count = needed.value // ctypes.sizeof(wintypes.DWORD)
+    open_process = _kernel32.OpenProcess
+    open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    open_process.restype = wintypes.HANDLE
+    query = _kernel32.QueryFullProcessImageNameW
+    query.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    query.restype = wintypes.BOOL
+    out: set[str] = set()
+    buf = ctypes.create_unicode_buffer(32768)
+    for pid in pids[:count]:
+        handle = open_process(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            continue
+        try:
+            size = wintypes.DWORD(len(buf))
+            if query(handle, 0, buf, ctypes.byref(size)):
+                out.add(os.path.normcase(buf.value))
+        finally:
+            _CloseHandle(handle)
+    return out
