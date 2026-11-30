@@ -237,6 +237,7 @@ def test_windows_old_clears_slot_on_other_handlers(tmp_path: Path) -> None:
 def test_restore_points_removes_only_restore_points_keeping_newest() -> None:
     removed: list[int] = []
     runner = FakeRunner({"powershell": CommandResult(0, "12\r\n15\r\n14\r\n")})
+
     def remove(n: int) -> bool:
         removed.append(n)
         return True
