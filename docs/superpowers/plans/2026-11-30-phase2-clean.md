@@ -20,6 +20,7 @@
 
 ## Global Constraints
 
+- **Shader caches are never removed automatically (user decision, 2026-11-30):** default ☐, excluded from `a` (tick all) and from `--defaults`; only an individual tick (or an explicit `--items shader-…`) selects them.
 - Nothing is done unless the user ticked it. Default ticks follow spec §4. `Permanent` items require a second, explicit confirmation (typing `yes`, or passing `--yes` on the CLI).
 - Files are deleted **only** under the roots recorded on the ticked item. Before deleting, each root passes `guard.check_root`:
   - it exists
@@ -263,6 +264,7 @@ tests/ test_files.py, test_guard.py, test_actions.py, test_plan.py, test_executo
   - `test_starts_from_default_ticks`
   - `test_toggle_numbers_and_finish`
   - `test_unavailable_rows_cannot_be_ticked`
+  - `test_tick_all_skips_shader_caches`
   - `test_live_total_updates`
   - `test_quit_returns_none`
   - `test_empty_selection_asks_again`
@@ -301,6 +303,7 @@ tests/ test_files.py, test_guard.py, test_actions.py, test_plan.py, test_executo
 
 - [ ] **Step 1: Failing tests**:
   - `test_clean_dry_run_runs_nothing`
+  - `test_defaults_never_include_shader_caches`
   - `test_clean_permanent_without_yes_exits_1`
   - `test_clean_unknown_or_unavailable_item_exits_1`
   - `test_clean_runs_plan_and_records_history`
