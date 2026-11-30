@@ -30,6 +30,16 @@ def is_available(item: ScanItem) -> bool:
     return action_for(item.id) is not None
 
 
+def default_ids(report: ScanReport) -> list[str]:
+    """Pre-ticked items this version can run, in row order. Shader caches are never in it
+    (they are off by default anyway; user decision 2026-11-30)."""
+    return [
+        i.id
+        for i in _ordered(report)
+        if i.default_checked and is_available(i) and i.category is not Category.SHADER_CACHE
+    ]
+
+
 def _ordered(report: ScanReport) -> list[ScanItem]:
     """Rows in category order, the same order the scan report prints."""
     return [i for t in report.totals for i in report.items if i.category is t.category]
@@ -79,7 +89,10 @@ def select(report: ScanReport, lang: str, ask: Ask, show: Show) -> list[str] | N
     """Let the user tick items. Returns ticked ids in row order, or ``None`` to quit."""
     zh = lang == "zh"
     rows = _ordered(report)
-    ticked = {i.id for i in rows if i.default_checked and is_available(i)}
+    ticked = set(default_ids(report))
+    if not any(is_available(i) for i in rows):
+        show("这次没有可以清理的项目。" if zh else "Nothing can be cleaned this time.")
+        return None
     prompt = (
         "输入编号勾选/取消（可输入多个，用空格隔开）；a = 全选，n = 全不选，"
         "回车 = 开始清理，q = 退出："

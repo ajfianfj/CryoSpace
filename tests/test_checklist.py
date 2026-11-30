@@ -108,6 +108,13 @@ def test_live_total_updates(make_ctx: MakeCtx) -> None:
     assert "已勾选可腾出 30.0 G → 还能再装 0 款" in screen
 
 
+def test_nothing_available_returns_none_without_asking(make_ctx: MakeCtx) -> None:
+    ask, shown = _script()
+    report = _report(make_ctx, [ITEMS[4]])  # only compress-software, not available yet
+    assert checklist.select(report, "zh", ask, shown.append) is None
+    assert any("没有可以清理" in s for s in shown)
+
+
 def test_quit_returns_none(make_ctx: MakeCtx) -> None:
     ask, shown = _script("q")
     assert checklist.select(_report(make_ctx), "zh", ask, shown.append) is None

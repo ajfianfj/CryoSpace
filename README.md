@@ -31,7 +31,7 @@ Default selection frees 19.8 G → room for 1 more big game
 | Stage | What | State |
 |---|---|---|
 | 1 | Read-only scanner + "how many more games" | ✅ done |
-| 2 | Run the checklist (delete / system cleanup, with undo where possible) | planned |
+| 2 | Run the checklist (delete / system cleanup, with undo where possible) | ✅ done |
 | 3 | Steam integration: cloud-save check, "make room for this game" | planned |
 | 4 | Transparent compression for games and software, full-disk protection | planned |
 | 5 | GUI, packaged `.exe` | planned |
@@ -69,13 +69,20 @@ cryospace scan                 # drive of your Steam library
 cryospace scan --drive C --lang en
 cryospace scan --deep          # also measure WinSxS (takes minutes, needs admin)
 cryospace scan --json report.json
+cryospace clean --defaults --dry-run   # show what the pre-ticked items would do
+cryospace clean --items pip-cache,hiberfil-reduced
+cryospace undo                 # revert hibernation / CompactOS changes
 ```
+
+Double-clicking `CryoSpace.exe` scans C:, then shows a numbered checklist: type numbers to tick, Enter to clean. One UAC prompt covers every item that needs admin.
 
 Run from an administrator terminal to measure items such as restore points and `C:\Windows\Temp`.
 
 ## Safety rules
 
-- The scanner is read-only.
+- The scanner is read-only; cleaning only touches what you ticked, and only old files inside the folders the scan measured (junctions are never followed).
+- System items use official Windows tools only (powercfg, compact, DISM, Disk Cleanup).
+- Shader caches are never part of "tick all".
 - CryoSpace never deletes game files. For game content it only suggests.
 - Anything permanent is labelled and never pre-selected.
 

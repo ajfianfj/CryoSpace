@@ -1,16 +1,29 @@
-"""Command line: ``cryospace scan`` (read-only)."""
+"""Command line: ``cryospace scan``, ``clean`` and ``undo``."""
 
 from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from cryospace import __version__, steam
+from cryospace import __version__, checklist, steam, win32
+from cryospace.clean import executor, history
+from cryospace.clean.actions import (
+    SAGE_ID,
+    CommandAction,
+    ExecEnv,
+    Outcome,
+    WindowsOldAction,
+    action_for,
+)
+from cryospace.clean.elevate import run_elevated
+from cryospace.clean.executor import RunResult
+from cryospace.clean.plan import CleanPlan, PlanItem, build_plan
 from cryospace.display import CATEGORY_NAMES, PERMANENT, gb, size_text
-from cryospace.model import ScanContext
+from cryospace.model import CommandRunner, ProcessCommandRunner, ScanContext, Text
 from cryospace.scanner import Scanner, ScanReport
 
 __all__ = ["gb", "main", "render"]
@@ -129,6 +142,16 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--lang", choices=["zh", "en"], help="output language")
     scan.add_argument("--deep", action="store_true", help="also measure slow items (WinSxS)")
     scan.add_argument("--json", metavar="FILE", help="also write the full report as JSON")
+    clean = sub.add_parser("clean", help="free the chosen items")
+    clean.add_argument("--drive", help="drive letter, e.g. C (default: Steam's drive)")
+    clean.add_argument("--lang", choices=["zh", "en"], help="output language")
+    chosen = clean.add_mutually_exclusive_group()
+    chosen.add_argument("--items", help="comma-separated item ids (see scan --json)")
+    chosen.add_argument("--defaults", action="store_true", help="the pre-ticked items")
+    clean.add_argument("--dry-run", action="store_true", help="show what would be done")
+    clean.add_argument("--yes", action="store_true", help="confirm items that can't be undone")
+    undo = sub.add_parser("undo", help="undo a reversible change (hibernation, CompactOS)")
+    undo.add_argument("--lang", choices=["zh", "en"], help="output language")
     return parser
 
 
@@ -139,15 +162,144 @@ def report_dir() -> Path:
     return Path.cwd()
 
 
+def history_path() -> Path:
+    return history.default_path()
+
+
+def undo_runner() -> CommandRunner:
+    return ProcessCommandRunner()
+
+
+# Indirections so tests can replace the real UAC prompt and machine environment.
+launcher = run_elevated
+env_for_plan = executor.env_for_plan
+is_admin = win32.is_admin
+
+
 def _setup_streams() -> None:
     for stream in (sys.stdout, sys.stderr):
         if stream is not None and not stream.isatty():
             stream.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
 
+def _profile() -> Path | None:
+    raw = os.environ.get("USERPROFILE")
+    return Path(raw) if raw else None
+
+
+def _titles(report: ScanReport) -> dict[str, Text]:
+    return {i.id: i.title for i in report.items}
+
+
+def _run_clean(plan: CleanPlan, report: ScanReport, ctx: ScanContext, lang: str) -> RunResult:
+    env = env_for_plan(plan, ctx.is_elevated)
+    print("正在清理，请稍候……" if lang == "zh" else "Cleaning, please wait…", flush=True)
+    run = executor.run_plan(plan, env, launcher)
+    history.record(run.results, _titles(report), history_path())
+    return run
+
+
+def describe(item: PlanItem, env: ExecEnv) -> list[str]:
+    """What cleaning ``item`` would do, for --dry-run."""
+    action = action_for(item.id)
+    if isinstance(action, WindowsOldAction):
+        return [f"cleanmgr /sagerun:{SAGE_ID}"]
+    if isinstance(action, CommandAction):
+        return [subprocess.list2cmdline(list(action.argv(env)))]
+    age = f" (>{item.min_age_hours} h)" if item.min_age_hours else ""
+    return [f"{p}{age}" for p in item.paths]
+
+
+def _scan(drive: str, deep: bool, lang: str) -> tuple[ScanContext, ScanReport]:
+    print("正在扫描……" if lang == "zh" else "Scanning…", file=sys.stderr, flush=True)
+    ctx = ScanContext.for_current_machine(drive)
+    return ctx, Scanner.create_default(deep).run(ctx)
+
+
+def cmd_clean(args: argparse.Namespace, drive: str, lang: str) -> int:
+    zh = lang == "zh"
+    if not args.items and not args.defaults:
+        print("cryospace: give --items or --defaults", file=sys.stderr)
+        return 1
+    ctx, report = _scan(drive, False, lang)
+    if args.defaults:
+        selected = checklist.default_ids(report)
+    else:
+        selected = [i.strip() for i in args.items.split(",") if i.strip()]
+    try:
+        plan = build_plan(report, selected, ctx.steam_root, _profile())
+    except ValueError as exc:
+        print(f"cryospace: {exc}", file=sys.stderr)
+        return 1
+    if args.dry_run:
+        env = env_for_plan(plan, ctx.is_elevated)
+        print("演练模式，不会改动任何东西：" if zh else "Dry run, nothing will be changed:")
+        for item in plan.items:
+            flag = PERMANENT.for_lang(lang) if item.permanent else ""
+            print(f"  {item.title.for_lang(lang)} {flag}".rstrip())
+            for line in describe(item, env):
+                print(f"      {line}")
+        return 0
+    if any(i.permanent for i in plan.items) and not args.yes:
+        print(
+            "cryospace: 包含永久项目，请加 --yes 确认"
+            if zh
+            else "cryospace: includes items that cannot be undone; add --yes to confirm",
+            file=sys.stderr,
+        )
+        return 1
+    run = _run_clean(plan, report, ctx, lang)
+    print(checklist.render_result(run, _titles(report), report.capacity.average_game_bytes, lang))
+    return 2 if any(r.outcome is Outcome.FAILED for r in run.results) else 0
+
+
+def cmd_undo(lang: str) -> int:
+    zh = lang == "zh"
+    entries = history.undoable(history_path())
+    if not entries:
+        print("没有可以撤销的操作。" if zh else "Nothing to undo.")
+        return 0
+    for n, e in enumerate(entries, 1):
+        when = e.time.astimezone().strftime("%Y-%m-%d %H:%M")
+        print(f"  {n}  {e.title.for_lang(lang)}  ({when})")
+    answer = input("输入要撤销的编号，回车取消：" if zh else "Number to undo, Enter to cancel: ")
+    answer = answer.strip()
+    if not answer.isdigit() or not 1 <= int(answer) <= len(entries):
+        return 0
+    entry = entries[int(answer) - 1]
+    outcome = history.undo(entry, undo_runner(), is_admin(), launcher, history_path())
+    print(f"{entry.title.for_lang(lang)}: {checklist.OUTCOME_TEXT[outcome].for_lang(lang)}")
+    return 0 if outcome is Outcome.DONE else 2
+
+
+def cmd_execute_plan(plan_file: str, result_file: str) -> int:
+    """Hidden: run by the elevated copy of CryoSpace."""
+    plan = CleanPlan.from_json(Path(plan_file).read_text(encoding="utf-8"))
+    results = executor.execute(plan, env_for_plan(plan, True))
+    Path(result_file).write_text(executor.results_to_json(results), encoding="utf-8")
+    return 0
+
+
+def cmd_run_undo(item_id: str, history_file: str) -> int:
+    """Hidden: run by the elevated copy of CryoSpace."""
+    path = Path(history_file)
+    for entry in history.undoable(path):
+        if entry.item_id == item_id:
+            outcome = history.undo(entry, undo_runner(), True, launcher, path)
+            return 0 if outcome is Outcome.DONE else 1
+    return 1
+
+
+def _save(path: Path, text: str, lang: str) -> None:
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        print(f"保存失败：{exc}" if lang == "zh" else f"Could not save {path.name}: {exc}")
+
+
 def double_click() -> int:
     """No arguments (e.g. the .exe was double-clicked): scan the system drive, save the
-    report next to the program, and keep the window open."""
+    report next to the program, offer the checklist, and keep the window open."""
     lang = default_lang()
     zh = lang == "zh"
     _setup_streams()
@@ -155,18 +307,29 @@ def double_click() -> int:
     try:
         drive = os.environ.get("SYSTEMDRIVE", "C:")[:1].upper()
         print("正在扫描，请稍候……" if zh else "Scanning, please wait…", flush=True)
-        report = Scanner.create_default(False).run(ScanContext.for_current_machine(drive))
+        ctx = ScanContext.for_current_machine(drive)
+        report = Scanner.create_default(False).run(ctx)
         text = render(report, lang)
         print(text)
         stamp = report.scanned_at.astimezone().strftime("%Y%m%d-%H%M%S")
         folder = report_dir()
-        try:
-            (folder / f"CryoSpace-{stamp}.txt").write_text(text, encoding="utf-8")
-            (folder / f"CryoSpace-{stamp}.json").write_text(report.to_json(), encoding="utf-8")
-            print()
-            print(f"结果已保存到：{folder}" if zh else f"Report saved to: {folder}")
-        except OSError as exc:
-            print(f"保存结果失败：{exc}" if zh else f"Could not save the report: {exc}")
+        _save(folder / f"CryoSpace-{stamp}.txt", text, lang)
+        _save(folder / f"CryoSpace-{stamp}.json", report.to_json(), lang)
+        print()
+        selected = checklist.select(report, lang, input, print)
+        if selected:
+            by_id = {i.id: i for i in report.items}
+            if checklist.confirm([by_id[i] for i in selected], lang, input, print):
+                plan = build_plan(report, selected, ctx.steam_root, _profile())
+                run = _run_clean(plan, report, ctx, lang)
+                result = checklist.render_result(
+                    run, _titles(report), report.capacity.average_game_bytes, lang
+                )
+                print()
+                print(result)
+                _save(folder / f"CryoSpace-{stamp}-结果.txt", result, lang)
+        print()
+        print(f"结果已保存到：{folder}" if zh else f"Reports saved to: {folder}")
     except Exception as exc:  # show the error instead of a window that vanishes
         print(f"出错了：{exc!r}" if zh else f"Something went wrong: {exc!r}")
         code = 1
@@ -180,20 +343,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv = sys.argv[1:]
     if not argv:
         return double_click()
+    _setup_streams()
+    if argv[0] == "_execute-plan" and len(argv) == 3:
+        return cmd_execute_plan(argv[1], argv[2])
+    if argv[0] == "_run-undo" and len(argv) == 3:
+        return cmd_run_undo(argv[1], argv[2])
     try:
         args = build_parser().parse_args(argv)
-        drive = (args.drive or default_drive()).rstrip(":\\/").upper()
-        if len(drive) != 1 or not drive.isalpha() or not drive_exists(drive):
-            raise UsageError(f"drive not found: {args.drive}")
+        drive = ""
+        if args.command in ("scan", "clean"):
+            drive = (args.drive or default_drive()).rstrip(":\\/").upper()
+            if len(drive) != 1 or not drive.isalpha() or not drive_exists(drive):
+                raise UsageError(f"drive not found: {args.drive}")
     except UsageError as exc:
         print(f"cryospace: {exc}", file=sys.stderr)
         return 1
 
     lang = args.lang or default_lang()
-    _setup_streams()
-    print("正在扫描……" if lang == "zh" else "Scanning…", file=sys.stderr, flush=True)
-    ctx = ScanContext.for_current_machine(drive)
-    report = Scanner.create_default(args.deep).run(ctx)
+    if args.command == "clean":
+        return cmd_clean(args, drive, lang)
+    if args.command == "undo":
+        return cmd_undo(lang)
+    _, report = _scan(drive, args.deep, lang)
     print(render(report, lang))
     if args.json:
         try:

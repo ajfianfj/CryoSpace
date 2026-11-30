@@ -26,7 +26,7 @@ C 盘 · 总容量 214.5 G，剩余 47.0 G
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | 1 | 只读扫描 + "还能装几款" | ✅ 完成 |
-| 2 | 执行清单（清理与系统项，能撤销的提供撤销） | 计划中 |
+| 2 | 执行清单（清理与系统项，能撤销的提供撤销） | ✅ 完成 |
 | 3 | Steam 集成：云存档检查、"装新游戏帮我腾地方" | 计划中 |
 | 4 | 游戏与软件的透明压缩、防满盘 | 计划中 |
 | 5 | 图形界面、打包好的 exe | 计划中 |
@@ -64,13 +64,20 @@ cryospace scan                 # 默认扫描 Steam 库所在的盘
 cryospace scan --drive C --lang zh
 cryospace scan --deep          # 额外测量 WinSxS（需要几分钟和管理员权限）
 cryospace scan --json report.json
+cryospace clean --defaults --dry-run   # 演练：看默认勾选的项目会做什么
+cryospace clean --items pip-cache,hiberfil-reduced
+cryospace undo                 # 撤销缩小休眠文件 / 压缩系统文件
 ```
+
+双击 `CryoSpace.exe` 会扫描 C 盘并显示带编号的清单：输入编号勾选，回车开始清理。需要管理员权限的项目只弹一次授权窗口。
 
 用管理员身份打开终端运行，可以测量还原点、`C:\Windows\Temp` 等更多项目。
 
 ## 安全规则
 
-- 扫描全程只读。
+- 扫描全程只读；清理只动你勾选的项目，而且只删扫描测量过的文件夹里的旧文件（不跟随链接）。
+- 系统项目只用 Windows 官方工具（powercfg、compact、DISM、磁盘清理）。
+- "全选"不包括着色器缓存。
 - 绝不删除游戏文件，游戏内容只给建议。
 - 永久性操作都会标注，并且默认不勾选。
 

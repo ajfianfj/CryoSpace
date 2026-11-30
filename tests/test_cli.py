@@ -142,9 +142,11 @@ def test_no_arguments_scans_system_drive_saves_report_and_waits(
 ) -> None:
     prompts: list[str] = []
 
+    answers = iter(["q", ""])
+
     def fake_input(prompt: str = "") -> str:
         prompts.append(prompt)
-        return ""
+        return next(answers)
 
     monkeypatch.setattr("builtins.input", fake_input)
     monkeypatch.setattr(cli, "report_dir", lambda: tmp_path)
