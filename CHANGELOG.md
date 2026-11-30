@@ -1,0 +1,34 @@
+# Changelog
+
+## 0.5.0 — desktop app
+- PySide6 desktop app:
+  - home page with usage bar and "room for N more games"
+  - checklist with live totals
+  - confirmation that requires explicit ticks for anything permanent or risky
+  - "make room for a new game"
+  - compression page with per-item modes
+  - settings, first-run setup, emergency mode, undo
+- Light and dark themes follow Windows. Chinese and English.
+- Release zip ships `CryoSpace.exe` (windowed) and `cryospace-cli.exe`. Background commands (`_guard`, the elevated helper) run without a window.
+
+## 0.4.0 — compression and full-disk protection
+- Transparent WOF compression of programs and Steam games:
+  - each game is benchmarked on the user's own disk
+  - "faster" allows at most 5% slower loading, "smaller" at most 10%
+  - automatic revert if a game got slower
+- Rebound margin, a 1 GB emergency space, an optional user-level daily check, emergency mode.
+- Everything reversible with `cryospace decompress`.
+
+## 0.3.x — Steam integration
+- Uninstall through Steam's own dialog, after a Steam Cloud save check, with optional save backups.
+- "Make room for a new game": Steam store lookup, 10% headroom, gap-driven suggestions.
+
+## 0.2.0 — cleaning
+- Run the checklist:
+  - guarded deletion (folders locked, junctions never followed)
+  - official Windows tools for system items
+  - one UAC prompt, with a verified plan
+  - undo for hibernation and CompactOS
+
+## 0.1.0 — scanner
+- Read-only scan of reclaimable space with plain-language explanations and "how many more games fit".

@@ -1,0 +1,27 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install -e ".[gui,dev]" pyinstaller
+        shell: cmd
+      - run: powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+        shell: cmd
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.zip
+          generate_release_notes: true
