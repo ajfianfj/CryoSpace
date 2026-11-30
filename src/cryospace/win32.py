@@ -121,3 +121,53 @@ def wof_is_external(path: Path | str) -> bool | None:
     if hr < 0:
         return None
     return bool(external.value)
+
+
+class _FileTime(ctypes.Structure):
+    _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
+
+
+def _filetime(ts: float) -> _FileTime:
+    value = int((ts + 11644473600) * 10_000_000)  # 100 ns ticks since 1601-01-01
+    return _FileTime(value & 0xFFFFFFFF, value >> 32)
+
+
+_CreateFileW = _kernel32.CreateFileW
+_CreateFileW.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.HANDLE,
+]
+_CreateFileW.restype = wintypes.HANDLE
+_SetFileTime = _kernel32.SetFileTime
+_SetFileTime.argtypes = [wintypes.HANDLE] + [ctypes.c_void_p] * 3
+_SetFileTime.restype = wintypes.BOOL
+_CloseHandle = _kernel32.CloseHandle
+_INVALID_HANDLE = wintypes.HANDLE(-1).value
+
+
+def set_times(path: Path | str, created: float | None, modified: float | None) -> None:
+    """Set a file's creation and/or modification time (POSIX timestamps)."""
+    file_write_attributes, open_existing, backup_semantics = 0x100, 3, 0x02000000
+    handle = _CreateFileW(
+        long_path(path), file_write_attributes, 7, None, open_existing, backup_semantics, None
+    )
+    if handle in (None, _INVALID_HANDLE):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        c = _filetime(created) if created is not None else None
+        m = _filetime(modified) if modified is not None else None
+        ok = _SetFileTime(
+            handle,
+            ctypes.byref(c) if c else None,
+            None,
+            ctypes.byref(m) if m else None,
+        )
+        if not ok:
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        _CloseHandle(handle)

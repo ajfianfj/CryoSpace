@@ -11,11 +11,16 @@ from cryospace.model import Text
 from cryospace.sizer import measure
 
 
-def _file(path: Path, size: int, age: timedelta = timedelta(0)) -> Path:
+def _file(
+    path: Path, size: int, age: timedelta = timedelta(0), created_age: timedelta | None = None
+) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"x" * size)
-    t = (datetime.now(UTC) - age).timestamp()
+    now = datetime.now(UTC)
+    t = (now - age).timestamp()
     os.utime(path, (t, t))
+    created = (now - (age if created_age is None else created_age)).timestamp()
+    win32.set_times(path, created=created, modified=t)
     return path
 
 
@@ -117,3 +122,9 @@ def test_paths_longer_than_260_chars_are_counted(tmp_path: Path) -> None:
     result = measure(tmp_path)
     assert result.bytes >= 5000
     assert not result.partial
+
+
+def test_min_age_uses_creation_time_too(tmp_path: Path) -> None:
+    # Installers unpack archives keeping old modification times; creation time is now.
+    _file(tmp_path / "unpacked.bin", 5000, age=timedelta(days=3), created_age=timedelta(0))
+    assert measure(tmp_path, min_age=timedelta(hours=24)).bytes == 0

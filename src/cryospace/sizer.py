@@ -30,6 +30,16 @@ class SizeResult:
     access_denied: bool
 
 
+def is_old(st: os.stat_result, cutoff: float) -> bool:
+    """Old means BOTH modified and created before ``cutoff``.
+
+    Installers unpack archives into Temp keeping the archive's old modification times,
+    so the modification time alone would call a file that is in use right now "old".
+    """
+    created = getattr(st, "st_birthtime", st.st_ctime)  # st_ctime is creation time on Windows
+    return st.st_mtime <= cutoff and created <= cutoff
+
+
 def is_reparse_dir(path: Path | str) -> bool:
     """True for junctions, directory symlinks and other reparse-point folders."""
     try:
@@ -105,7 +115,7 @@ def measure(
                 continue
             if entry.is_symlink():
                 continue
-            if cutoff is not None and st.st_mtime > cutoff:
+            if cutoff is not None and not is_old(st, cutoff):
                 continue
             if dedupe_hardlinks:
                 try:

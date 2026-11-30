@@ -141,6 +141,7 @@ def test_no_arguments_scans_system_drive_saves_report_and_waits(
     fake_scan: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     prompts: list[str] = []
+
     def fake_input(prompt: str = "") -> str:
         prompts.append(prompt)
         return ""

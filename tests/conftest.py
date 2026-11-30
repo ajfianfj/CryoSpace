@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from cryospace import win32
 from cryospace.model import CommandResult, ScanContext
 
 NOW = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
@@ -27,12 +28,22 @@ class FakeRunner:
         return self.results.get(key, CommandResult(1, ""))
 
 
-def write_file(path: Path, size: int, age: timedelta = timedelta(days=30)) -> Path:
+def write_file(
+    path: Path,
+    size: int,
+    age: timedelta = timedelta(days=30),
+    created_age: timedelta | None = None,
+) -> Path:
+    """Create a file whose modification time is ``age`` ago and creation time
+    ``created_age`` ago (defaults to ``age``)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("wb") as f:
         f.write(b"x" * size)
-    t = (datetime.now(UTC) - age).timestamp()
-    os.utime(path, (t, t))
+    now = datetime.now(UTC)
+    modified = (now - age).timestamp()
+    created = (now - (age if created_age is None else created_age)).timestamp()
+    os.utime(path, (modified, modified))
+    win32.set_times(path, created=created, modified=modified)
     return path
 
 

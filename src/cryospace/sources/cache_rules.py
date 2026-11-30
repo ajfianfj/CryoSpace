@@ -106,4 +106,6 @@ class CacheRuleSource:
             permanent=False,
             frees_drive=drive,
             caveat=rule.caveat,
+            paths=tuple(str(p) for p in paths),
+            min_age_hours=rule.min_age_hours,
         )

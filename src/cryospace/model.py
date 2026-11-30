@@ -53,6 +53,9 @@ class ScanItem:
     permanent: bool
     frees_drive: str
     caveat: Text | None = None
+    # Absolute folders this item measured; cleaning only ever touches these.
+    paths: tuple[str, ...] = ()
+    min_age_hours: int = 0
 
     def frees_other_drive(self, selected: str) -> bool:
         return self.frees_drive.upper() != selected.upper()

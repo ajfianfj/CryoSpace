@@ -94,3 +94,14 @@ def test_default_rules_ids_are_unique() -> None:
 def test_default_check_follows_category() -> None:
     for r in CacheRuleSource.load_default().rules:
         assert r.category in (Category.SAFE_DELETE, Category.SHADER_CACHE)
+
+
+def test_items_carry_measured_paths_and_min_age(
+    make_ctx: MakeCtx, fake_env: dict[str, str]
+) -> None:
+    temp = Path(fake_env["TEMP"])
+    write_file(temp / "old.tmp", 8192, age=timedelta(days=3))
+    src = CacheRuleSource([_rule("user-temp", Category.SAFE_DELETE, ["%TEMP%", "%NOPE%"], 24)])
+    [item] = src.scan(make_ctx(now=datetime.now(UTC)))
+    assert item.paths == (str(temp),)
+    assert item.min_age_hours == 24
