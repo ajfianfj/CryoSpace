@@ -47,7 +47,7 @@ EMERGENCY_BUTTON = Text("紧急释放空间", "Free space now")
 
 # Checklist
 TICKED = Text(
-    "已勾选可腾出 {reclaim} → 还能再装 {n} 款大作",
+    "已勾选可腾出 {reclaim} → 能多装 {n} 款大作",
     "Ticked items free {reclaim} → room for {n} more big games",
 )
 TICKED_NEED = Text(

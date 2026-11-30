@@ -103,8 +103,8 @@ def render(report: ScanReport, lang: str) -> str:
         basis = f"按平均 {avg}/款" + ("，参考值" if c.average_is_fallback else "")
         lines.append(
             f"默认勾选可腾出 {gb(c.reclaim_default_bytes)} → "
-            f"还能再装 {c.more_games_default} 款大作；"
-            f"全部可腾出 {gb(c.reclaim_all_bytes)} → 还能再装 {c.more_games_all} 款（{basis}）"
+            f"能多装 {c.more_games_default} 款大作；"
+            f"全部可腾出 {gb(c.reclaim_all_bytes)} → 能多装 {c.more_games_all} 款（{basis}）"
         )
         lines.append("（只检测，没有删除或改动任何文件）")
         if not report.was_elevated:

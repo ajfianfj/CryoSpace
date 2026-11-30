@@ -42,7 +42,7 @@ def test_render_zh_shows_categories_items_and_capacity(make_ctx: MakeCtx) -> Non
     assert "40.0 G" in out
     assert "首次启动会卡顿" in out
     assert "需要管理员权限" in out
-    assert "还能再装 1 款" in out
+    assert "能多装 1 款" in out
     assert "参考值" in out  # fallback average
     assert "以管理员身份运行" in out
 

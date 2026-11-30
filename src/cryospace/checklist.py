@@ -36,12 +36,12 @@ def default_ids(report: ScanReport) -> list[str]:
     (they are off by default anyway; user decision 2026-11-30)."""
     return [
         i.id
-        for i in _ordered(report)
+        for i in ordered(report)
         if i.default_checked and is_available(i) and i.category is not Category.SHADER_CACHE
     ]
 
 
-def _ordered(report: ScanReport) -> list[ScanItem]:
+def ordered(report: ScanReport) -> list[ScanItem]:
     """Rows in category order, the same order the scan report prints."""
     return [i for t in report.totals for i in report.items if i.category is t.category]
 
@@ -64,7 +64,7 @@ def _row(n: int, item: ScanItem, ticked: bool, drive: str, lang: str) -> str:
     return f"  {n:>2} {mark} {item.title.for_lang(lang)}  {size_text(item, lang)}{tag_text}"
 
 
-def _summary(
+def summary(
     report: ScanReport,
     rows: Sequence[ScanItem],
     ticked: set[str],
@@ -84,7 +84,7 @@ def _summary(
         return f"Ticked items free {gb(reclaim)}; {tail}"
     more = games_gained(drive.free_bytes, reclaim, report.capacity.average_game_bytes)
     if lang == "zh":
-        return f"已勾选可腾出 {gb(reclaim)} → 还能再装 {more} 款大作"
+        return f"已勾选可腾出 {gb(reclaim)} → 能多装 {more} 款大作"
     return f"Ticked items free {gb(reclaim)} → room for {more} more big games"
 
 
@@ -95,7 +95,7 @@ def _screen(
     lang: str,
     need_bytes: int | None = None,
 ) -> str:
-    lines = [_summary(report, rows, ticked, lang, need_bytes), ""]
+    lines = [summary(report, rows, ticked, lang, need_bytes), ""]
     category: Category | None = None
     for n, item in enumerate(rows, 1):
         if item.category is not category:
@@ -121,7 +121,7 @@ def select(
     the summary line show how much is still missing.
     """
     zh = lang == "zh"
-    rows = _ordered(report)
+    rows = ordered(report)
     available = {i.id for i in rows if is_available(i)}
     start = default_ids(report) if preselect is None else preselect
     ticked = {i for i in start if i in available}

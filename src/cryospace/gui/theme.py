@@ -114,6 +114,11 @@ QProgressBar {{
     background: {c["muted"]}; border: none; border-radius: 4px; height: 8px; text-align: center;
 }}
 QProgressBar::chunk {{ background: {c["primary"]}; border-radius: 4px; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {c["border"]}; border-radius: 4px; min-height: 32px; }}
+QScrollBar::handle:vertical:hover {{ background: {c["muted_text"]}; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
 QTabWidget::pane {{ border: 1px solid {c["border"]}; border-radius: 8px; }}
 QTabBar::tab {{ padding: 8px 14px; }}
 QTabBar::tab:selected {{ color: {c["primary"]}; font-weight: 600; }}

@@ -2,19 +2,47 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QMessageBox
 
+from cryospace.clean.executor import RunResult
 from cryospace.gui import strings
+from cryospace.gui.dialogs.confirm import ConfirmDialog
 from cryospace.gui.engine import Engine, real_engine
 from cryospace.gui.main_window import MainWindow
+from cryospace.gui.pages.checklist import ChecklistPage
 from cryospace.gui.pages.home import HomePage
+from cryospace.gui.pages.result import ResultPage
 from cryospace.gui.strings import tr
 from cryospace.gui.theme import is_dark
 from cryospace.gui.worker import run_in_background
-from cryospace.model import ScanContext
+from cryospace.model import ScanContext, Text
 from cryospace.scanner import ScanReport
+
+
+class UiBridge(QObject):
+    """Lets a background job ask the user something and wait for the answer (used while
+    Steam's own uninstall dialog is open)."""
+
+    asked = Signal(str)
+
+    def __init__(self, parent: QObject, lang: str) -> None:
+        super().__init__(parent)
+        self.lang = lang
+        self.asked.connect(self._show, Qt.ConnectionType.BlockingQueuedConnection)
+
+    def wait(self, text: Text) -> None:
+        self.asked.emit(text.for_lang(self.lang))  # blocks the worker until answered
+
+    def _show(self, message: str) -> None:
+        box = QMessageBox()
+        box.setWindowTitle("CryoSpace")
+        box.setText(message)
+        box.addButton(tr(strings.CONTINUE, self.lang), QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
 
 
 class Shell(QObject):
@@ -26,11 +54,25 @@ class Shell(QObject):
         self.ctx: ScanContext | None = None
         self.report: ScanReport | None = None
         self.drive: str | None = None
+        self.confirm_factory: Callable[..., Any] = ConfirmDialog
+        self.show_error: Callable[[str], None] = self._show_error
+        self.bridge = UiBridge(self, lang)
+
         self.home = HomePage(lang, dark=is_dark())
+        self.checklist = ChecklistPage(lang)
+        self.result = ResultPage(lang)
         self.window.add_page("home", self.home)
+        self.window.add_page("checklist", self.checklist)
+        self.window.add_page("result", self.result)
         self.window.navigate("home")
+
         self.home.drive_changed.connect(self.scan)
         self.home.rescan_clicked.connect(self.rescan)
+        self.home.free_up_clicked.connect(self.open_checklist)
+        self.checklist.run_requested.connect(self.start_clean)
+        self.result.home_clicked.connect(self.back_home)
+
+    # --- scanning ----------------------------------------------------------------------
 
     def start(self) -> None:
         self.scan(self.engine.default_drive())
@@ -46,17 +88,68 @@ class Shell(QObject):
             ctx, result = self.engine.scan(drive)
             return ctx, result, self.engine.drives(), self.engine.system_free()
 
-        run_in_background(job, self._scanned, self._failed)
+        run_in_background(job, self._scanned, self._scan_failed)
 
     def _scanned(self, value: tuple[ScanContext, ScanReport, list[str], int]) -> None:
         self.ctx, self.report, drives, system_free = value
         self.home.set_busy(False)
         self.home.show_report(self.report, drives, system_free)
 
-    def _failed(self, message: str) -> None:
+    def _scan_failed(self, message: str) -> None:
         self.home.set_busy(False)
         self.home.progress_label.setText(tr(strings.FAILED, self.lang) + message)
         self.home.progress_label.setVisible(True)
+
+    # --- free up: checklist → confirm → run → result ---------------------------------
+
+    def open_checklist(
+        self,
+        preselect: list[str] | None = None,
+        need_bytes: int | None = None,
+        recommended: list[str] | None = None,
+        title: Text = strings.FREE_UP,
+    ) -> None:
+        if self.report is None:
+            return
+        self.checklist.load(self.report, preselect, need_bytes, recommended or [])
+        self.window.navigate("checklist", tr(title, self.lang))
+
+    def start_clean(self, selected: list[str]) -> None:
+        if self.report is None or self.ctx is None or not selected:
+            return
+        report, ctx = self.report, self.ctx
+        by_id = {i.id: i for i in report.items}
+        items = [by_id[i] for i in selected if i in by_id]
+        dialog = self.confirm_factory(items, self.engine.cloud_statuses(report, ctx), self.lang)
+        if dialog.exec() != 1:  # QDialog.Accepted
+            return
+        backups = dialog.backups()
+        self.checklist.run_button.setEnabled(False)
+        self.checklist.summary.setText(tr(strings.WORKING, self.lang))
+
+        def job(progress: Any) -> RunResult:
+            return self.engine.clean(report, ctx, selected, backups, self.bridge.wait)
+
+        run_in_background(job, self._cleaned, self._clean_failed)
+
+    def _cleaned(self, run: RunResult) -> None:
+        assert self.report is not None
+        titles = {i.id: i.title for i in self.report.items}
+        self.result.show_result(run, titles, self.report.capacity.average_game_bytes)
+        self.window.navigate("result", tr(strings.RESULT_TITLE, self.lang))
+
+    def _clean_failed(self, message: str) -> None:
+        self.checklist.run_button.setEnabled(True)
+        self.show_error(message)
+        if self.report is not None:
+            self.checklist.load(self.report)
+
+    def back_home(self) -> None:
+        self.window.home()
+        self.rescan()
+
+    def _show_error(self, message: str) -> None:
+        QMessageBox.warning(self.window, "CryoSpace", tr(strings.FAILED, self.lang) + message)
 
 
 def build(lang: str) -> MainWindow:

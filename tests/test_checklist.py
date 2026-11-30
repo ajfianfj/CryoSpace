@@ -104,8 +104,8 @@ def test_live_total_updates(make_ctx: MakeCtx) -> None:
     checklist.select(_report(make_ctx), "zh", ask, shown.append)
     screen = "\n".join(shown)
     # free 27 G, average 60 G: 34 G ticked -> 1 more game; 30 G ticked -> 0 more
-    assert "已勾选可腾出 34.0 G → 还能再装 1 款" in screen
-    assert "已勾选可腾出 30.0 G → 还能再装 0 款" in screen
+    assert "已勾选可腾出 34.0 G → 能多装 1 款" in screen
+    assert "已勾选可腾出 30.0 G → 能多装 0 款" in screen
 
 
 def test_nothing_available_returns_none_without_asking(make_ctx: MakeCtx) -> None:

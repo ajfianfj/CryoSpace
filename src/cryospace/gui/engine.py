@@ -2,13 +2,46 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from cryospace.model import ScanContext
+from cryospace.clean.executor import RunResult
+from cryospace.model import ScanContext, Text
 from cryospace.scanner import ScanReport
+from cryospace.steam_cloud import CloudStatus
+
+
+def _clean(
+    report: ScanReport,
+    ctx: ScanContext,
+    selected: list[str],
+    backups: list[str],
+    wait_user: Callable[[Text], None],
+) -> RunResult:
+    """The same steps as the CLI: back up saves (a failed backup drops that game), build the
+    plan, run it with one UAC prompt at most, remember what can be undone."""
+    from cryospace import cli
+    from cryospace.clean import executor, history
+    from cryospace.clean.plan import build_plan
+
+    failed = cli._backup(report, ctx, backups, "zh")
+    remaining = [i for i in selected if i not in failed]
+    plan = build_plan(report, remaining, ctx.steam_root, cli._profile())
+    env = cli.env_for_plan(plan, ctx.is_elevated)
+    env.wait_user = wait_user
+    run = executor.run_plan(plan, env, cli.launcher)
+    with contextlib.suppress(OSError):
+        history.record(run.results, cli._titles(report), cli.history_path())
+    return run
+
+
+def _cloud_statuses(report: ScanReport, ctx: ScanContext) -> dict[str, CloudStatus]:
+    from cryospace import cli
+
+    return cli._cloud_statuses(report, ctx.steam_root)
 
 
 @dataclass
@@ -17,6 +50,10 @@ class Engine:
     drives: Callable[[], list[str]]
     system_free: Callable[[], int]
     default_drive: Callable[[], str]
+    clean: Callable[..., RunResult] = field(default=_clean)
+    cloud_statuses: Callable[[ScanReport, ScanContext], dict[str, CloudStatus]] = field(
+        default=_cloud_statuses
+    )
 
 
 def _scan(drive: str) -> tuple[ScanContext, ScanReport]:
