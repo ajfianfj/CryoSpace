@@ -59,6 +59,14 @@ class BenchReport:
     results: dict[Algo, BenchResult] = field(default_factory=dict)
 
 
+def _is_reparse(path: str) -> bool:
+    """Junctions and symlinks (``os.path.islink`` misses junctions)."""
+    try:
+        return bool(os.lstat(path).st_file_attributes & 0x400)
+    except OSError:
+        return True
+
+
 def sample_files(
     root: Path,
     cap: int = DEFAULT_CAP,
@@ -68,7 +76,7 @@ def sample_files(
     """Size-weighted random sample of compressible files, up to ``cap`` bytes."""
     files: list[tuple[Path, int]] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
+        dirnames[:] = [d for d in dirnames if not _is_reparse(os.path.join(dirpath, d))]
         for name in filenames:
             path = Path(dirpath) / name
             if path.suffix.lower() in SKIP_EXTENSIONS:

@@ -5,8 +5,10 @@ Unreadable or invalid settings never stop CryoSpace: they fall back to the defau
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,7 @@ class Settings:
     mode: str = "faster"
     overrides: dict[str, str] = field(default_factory=dict)
     rebound_margin: bool = True
+    protect_asked: bool = False
     path: Path = field(default_factory=default_path, repr=False, compare=False)
 
     @staticmethod
@@ -45,6 +48,8 @@ class Settings:
             }
         if isinstance(raw.get("rebound_margin"), bool):
             s.rebound_margin = raw["rebound_margin"]
+        if isinstance(raw.get("protect_asked"), bool):
+            s.protect_asked = raw["protect_asked"]
         return s
 
     def save(self) -> bool:
@@ -52,11 +57,16 @@ class Settings:
             "mode": self.mode,
             "overrides": self.overrides,
             "rebound_margin": self.rebound_margin,
+            "protect_asked": self.protect_asked,
         }
+        tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.{secrets.token_hex(3)}.tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, self.path)  # a torn write never replaces good settings
         except OSError:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
             return False
         return True
 

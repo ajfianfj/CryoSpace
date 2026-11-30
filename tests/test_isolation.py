@@ -22,7 +22,7 @@ def test_compressing_a_real_file_is_refused() -> None:
 
 def test_deleting_a_real_file_is_refused() -> None:
     with pytest.raises(AssertionError, match="real file"):
-        files._unlink(str(Path(os.environ["USERPROFILE"]) / "NTUSER.DAT"))
+        files._unlink(str(Path(win32.windows_directory()) / "win.ini"))
 
 
 def test_cryospace_data_goes_to_temp() -> None:

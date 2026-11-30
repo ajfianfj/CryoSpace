@@ -76,7 +76,7 @@ def test_already_compressed_same_algo_is_left_alone(game: Path) -> None:
 
 def test_recompress_with_other_algo(game: Path) -> None:
     compress_tree(game, Algo.XPRESS8K)
-    result = compress_tree(game, Algo.LZX)
+    result = compress_tree(game, Algo.LZX, recompress=True)
     assert result.compressed == 3
     assert wof.file_algo(game / "bin" / "game.exe") is Algo.LZX
 

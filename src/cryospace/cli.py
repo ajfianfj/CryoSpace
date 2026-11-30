@@ -180,6 +180,14 @@ OUTCOME_WORDS = {
     ),
     "reverted_slow": Text("压缩后变慢，已自动还原", "slower after compressing; reverted"),
     "refused": Text("不能压缩这个位置", "this location can't be compressed"),
+    "partial": Text(
+        "部分文件没能解压（可能正在使用，或需要管理员权限），记录已保留，可以稍后再试",
+        "some files could not be decompressed (in use, or needs admin); kept for a retry",
+    ),
+    "revert_failed": Text(
+        "压缩后变慢，但没能全部还原，记录已保留，可以用 decompress 再试",
+        "slower after compressing but the revert failed; kept for `decompress`",
+    ),
 }
 
 
@@ -259,6 +267,8 @@ def cmd_decompress(args: argparse.Namespace, lang: str) -> int:
             code = 1
             continue
         _print_target(key, result, lang)
+        if result.outcome == "partial":
+            code = 2
     return code
 
 
@@ -359,7 +369,43 @@ def real_guard_env() -> check.GuardEnv:
 
 
 def _set_hourly(command: str, on: bool) -> None:
+    """The hourly check is only switched ON while the daily check is installed: after
+    `protect off` nothing (not even emergency mode) turns checks back on."""
+    if on and not task.installed()[task.DAILY]:
+        return
     task.set_hourly(command, on)
+
+
+def offer_protection(lang: str) -> None:
+    """Ask once whether to turn on the daily check (a scheduled task is a change to the
+    user's system, so it is never created without asking)."""
+    zh = lang == "zh"
+    settings = Settings.load()
+    if settings.protect_asked:
+        return
+    answer = input(
+        "要开启每天自动检查空间吗？空间快满时会自动压缩你自己文件夹里不常用的软件，从不删除东西。"
+        "输入 y 开启，回车跳过："
+        if zh
+        else "Turn on a daily space check? When space runs low it compresses rarely used "
+        "programs in your own folders; it never deletes anything. y = on: "
+    )
+    settings.protect_asked = True
+    settings.save()
+    if answer.strip().lower() in ("y", "yes"):
+        ok = task.install_daily(task.guard_command())
+        print(
+            ("每天检查已开启。" if ok else "开启失败。")
+            if zh
+            else ("Daily check is on." if ok else "Could not turn it on.")
+        )
+
+
+def prepare_protection(lang: str) -> None:
+    """spec §6B: the 1 GB emergency space is always on; offer the daily check once."""
+    emergency.ensure_emergency_file(free=system_free())
+    if not task.installed()[task.DAILY]:
+        offer_protection(lang)
 
 
 def cmd_guard() -> int:
@@ -925,6 +971,7 @@ def double_click() -> int:
                 print()
                 input("按回车键退出……" if zh else "Press Enter to exit…")
                 return 0
+        prepare_protection(lang)
         print("正在扫描，请稍候……" if zh else "Scanning, please wait…", flush=True)
         ctx = ScanContext.for_current_machine(drive)
         report = Scanner.create_default(False).run(ctx)

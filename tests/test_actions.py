@@ -36,6 +36,10 @@ def stems(calls: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
     return [(Path(exe).stem.lower(), args) for exe, args in calls]
 
 
+def _no_restore_point(number: int) -> bool:
+    raise AssertionError("a test tried to remove a real restore point")
+
+
 def _no_open(url: str) -> None:
     raise AssertionError(f"a test tried to open {url}")
 
@@ -54,6 +58,7 @@ def make_env(**overrides: Any) -> ExecEnv:
         "profile": None,
         "sleep": lambda seconds: None,
         "open_url": _no_open,
+        "remove_restore_point": _no_restore_point,
         "wait_user": lambda prompt: None,
     }
     values.update(overrides)

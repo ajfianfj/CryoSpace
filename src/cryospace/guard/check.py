@@ -37,6 +37,7 @@ class GuardEnv:
     notify: Callable[[str], None]
     ensure_emergency: Callable[[int], bool]
     current_size: Callable[[str], int]
+    drive: str = field(default_factory=lambda: os.environ.get("SYSTEMDRIVE", "C:")[:1])
 
 
 @dataclass
@@ -49,8 +50,9 @@ class GuardReport:
     notified: bool = False
 
 
-def safety_line(state: State, settings: Settings) -> int:
-    margin = state.rebound_margin() if settings.rebound_margin else 0
+def safety_line(state: State, settings: Settings, drive: str = "C") -> int:
+    """Rebound margin of what's compressed on ``drive`` (the drive being checked) + 5 GB."""
+    margin = state.margin_on(drive) if settings.rebound_margin else 0
     return margin + SAFETY_SLACK
 
 
@@ -74,7 +76,7 @@ def last_used(folder: Path) -> float:
 
 
 def run_guard(env: GuardEnv) -> GuardReport:
-    line = safety_line(env.state, env.settings)
+    line = safety_line(env.state, env.settings, env.drive)
     before = env.free()
     env.ensure_emergency(before)
     report = GuardReport(before, before, line, low=before < line)

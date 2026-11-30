@@ -32,6 +32,13 @@
     "ModifiableWindowsApps",
     "Uninstall Information",
     "Microsoft.NET",
-    "Reference Assemblies"
+    "Reference Assemblies",
+    "Tencent/Weixin*",
+    "Microsoft OneDrive",
+    "Google/GoogleUpdater",
+    "Google/Update",
+    "dotnet",
+    "FACEIT*",
+    "XIGNCODE*"
   ]
 }

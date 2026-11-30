@@ -134,8 +134,57 @@ def _never_touch_real_files(
     local = home / "AppData" / "Local"
     local.mkdir(parents=True)
     monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    _block_real_effects(monkeypatch)
     monkeypatch.setattr(state, "default_path", lambda: local / "CryoSpace" / "compressed.json")
     monkeypatch.setattr(settings, "default_path", lambda: local / "CryoSpace" / "settings.json")
     monkeypatch.setattr(history, "default_path", lambda: local / "CryoSpace" / "history.jsonl")
     monkeypatch.setattr(executor, "default_workdir", lambda: local / "CryoSpace" / "runs" / "t")
     monkeypatch.setattr(uninstall, "default_backup_root", lambda: home / "Documents" / "bk")
+
+
+def _refuse(what: str) -> Callable[..., Any]:
+    def refuse(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError(f"test tried to use a real {what}")
+
+    return refuse
+
+
+def _block_real_effects(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Real programs (DISM, powercfg, schtasks…), UAC, restore points and notifications are
+    refused in tests. Python itself may still be started (timeout tests)."""
+    import sys
+
+    from cryospace import cli, model, win32
+    from cryospace.compress import bench
+    from cryospace.guard import check, task
+
+    real_run = model.ProcessCommandRunner.run
+
+    def guarded_run(self: Any, exe: str, args: Any, timeout: float) -> Any:
+        if os.path.normcase(exe) != os.path.normcase(sys.executable):
+            raise AssertionError(f"test tried to run a real program: {exe}")
+        return real_run(self, exe, args, timeout)
+
+    monkeypatch.setattr(model.ProcessCommandRunner, "run", guarded_run)
+    monkeypatch.setattr(cli, "launcher", _refuse("UAC prompt"))
+    monkeypatch.setattr(win32, "remove_restore_point", _refuse("restore point removal"))
+    monkeypatch.setattr(check, "toast", _refuse("notification"))
+    monkeypatch.setattr(cli, "prepare_protection", lambda lang: None)
+
+    real_installed = task.installed
+
+    def installed(runner: Any = None) -> dict[str, bool]:
+        if runner is None:
+            return {task.DAILY: False, task.HOURLY: False}
+        return real_installed(runner)
+
+    monkeypatch.setattr(task, "installed", installed)
+    real_bench = bench.bench
+
+    def guarded_bench(root: Any, algos: Any, work_parent: Any, **kwargs: Any) -> Any:
+        if not _inside_temp(work_parent):
+            raise AssertionError(f"test tried to benchmark in a real folder: {work_parent}")
+        return real_bench(root, algos, work_parent, **kwargs)
+
+    monkeypatch.setattr(bench, "bench", guarded_bench)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -85,7 +86,7 @@ class State:
         }
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
+            tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.{secrets.token_hex(3)}.tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
             os.replace(tmp, self.path)
         except OSError:
@@ -100,6 +101,12 @@ class State:
 
     def rebound_margin(self) -> int:
         return sum(e.saved for e in self.entries.values())
+
+    def margin_on(self, drive: str) -> int:
+        letter = drive[:1].upper()
+        return sum(
+            e.saved for e in self.entries.values() if Path(e.path).drive[:1].upper() == letter
+        )
 
     def grown(self, current_size: Callable[[str], int]) -> list[Entry]:
         """Entries whose folder now takes noticeably more space than right after

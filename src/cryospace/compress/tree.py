@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Collection
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from cryospace import win32, wof
@@ -62,7 +62,9 @@ class TreeResult:
     skipped_in_use: int = 0
     skipped_readonly: int = 0
     errors: int = 0
+    skipped_links: int = 0  # hard-linked: the same data lives elsewhere too
     refused: str | None = None
+    compressed_paths: list[str] = field(default_factory=list)  # changed by THIS run
 
     @property
     def saved(self) -> int:
@@ -121,7 +123,19 @@ def _size(path: str, st: os.stat_result) -> int:
     return size if size is not None else st.st_size
 
 
-def compress_tree(root: Path, algo: Algo, on_progress: Progress | None = None) -> TreeResult:
+def compress_tree(
+    root: Path,
+    algo: Algo,
+    on_progress: Progress | None = None,
+    *,
+    recompress: bool = False,
+) -> TreeResult:
+    """Compress every file under ``root`` with ``algo``.
+
+    Files already compressed with another algorithm are left alone (the user may have
+    compressed them on purpose) unless ``recompress`` is set, which callers use for
+    targets CryoSpace itself compressed before. Hard-linked files are skipped: their data
+    is shared with another path that may belong to someone else (even Windows)."""
     result = TreeResult()
     result.refused = _refusal(root)
     if result.refused:
@@ -132,14 +146,18 @@ def compress_tree(root: Path, algo: Algo, on_progress: Progress | None = None) -
         before = _size(path, st)
         result.before += before
         outcome: FileOutcome | None = None
+        current = wof.file_algo(path)
         if os.path.splitext(path)[1].lower() in SKIP_EXTENSIONS:
             result.skipped_ext += 1
-        elif wof.file_algo(path) is algo:
+        elif current is algo or (current is not None and not recompress):
             result.already += 1
+        elif _links(path) > 1:
+            result.skipped_links += 1
         else:
             outcome = wof.compress_file(path, algo)
             if outcome is FileOutcome.COMPRESSED:
                 result.compressed += 1
+                result.compressed_paths.append(path)
             elif outcome is FileOutcome.NOT_BENEFICIAL:
                 result.kept += 1
             elif outcome is FileOutcome.IN_USE:
@@ -156,7 +174,20 @@ def compress_tree(root: Path, algo: Algo, on_progress: Progress | None = None) -
     return result
 
 
-def decompress_tree(root: Path, on_progress: Progress | None = None) -> TreeResult:
+def _links(path: str) -> int:
+    try:
+        return os.stat(path).st_nlink
+    except OSError:
+        return 2  # can't tell: treat as shared
+
+
+def decompress_tree(
+    root: Path,
+    on_progress: Progress | None = None,
+    *,
+    only: Collection[str] | None = None,
+) -> TreeResult:
+    """Decompress every WOF file under ``root`` (or just the paths in ``only``)."""
     result = TreeResult()
     result.refused = _refusal(root)
     if result.refused:
@@ -166,7 +197,7 @@ def decompress_tree(root: Path, on_progress: Progress | None = None) -> TreeResu
         result.files += 1
         before = _size(path, st)
         result.before += before
-        if wof.file_algo(path) is not None:
+        if (only is None or path in only) and wof.file_algo(path) is not None:
             if wof.decompress_file(path):
                 result.after += _size(path, st)
             else:
