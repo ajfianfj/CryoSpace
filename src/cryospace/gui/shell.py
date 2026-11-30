@@ -9,8 +9,10 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QMessageBox
 
 from cryospace.clean.executor import RunResult
+from cryospace.display import gb
 from cryospace.gui import strings
 from cryospace.gui.dialogs.confirm import ConfirmDialog
+from cryospace.gui.dialogs.make_room import MakeRoomDialog
 from cryospace.gui.engine import Engine, real_engine
 from cryospace.gui.main_window import MainWindow
 from cryospace.gui.pages.checklist import ChecklistPage
@@ -19,6 +21,7 @@ from cryospace.gui.pages.result import ResultPage
 from cryospace.gui.strings import tr
 from cryospace.gui.theme import is_dark
 from cryospace.gui.worker import run_in_background
+from cryospace.make_room import plan_room, target_bytes
 from cryospace.model import ScanContext, Text
 from cryospace.scanner import ScanReport
 
@@ -56,6 +59,8 @@ class Shell(QObject):
         self.drive: str | None = None
         self.confirm_factory: Callable[..., Any] = ConfirmDialog
         self.show_error: Callable[[str], None] = self._show_error
+        self.show_info: Callable[[str], None] = self._show_info
+        self.make_room_factory: Callable[..., Any] = MakeRoomDialog
         self.bridge = UiBridge(self, lang)
 
         self.home = HomePage(lang, dark=is_dark())
@@ -69,6 +74,7 @@ class Shell(QObject):
         self.home.drive_changed.connect(self.scan)
         self.home.rescan_clicked.connect(self.rescan)
         self.home.free_up_clicked.connect(self.open_checklist)
+        self.home.make_room_clicked.connect(self.make_room)
         self.checklist.run_requested.connect(self.start_clean)
         self.result.home_clicked.connect(self.back_home)
 
@@ -114,6 +120,31 @@ class Shell(QObject):
         self.checklist.load(self.report, preselect, need_bytes, recommended or [])
         self.window.navigate("checklist", tr(title, self.lang))
 
+    def make_room(self) -> None:
+        """spec §4: target = need × 1.1; safe and reversible items pre-ticked, permanent ones
+        only recommended (never pre-ticked)."""
+        if self.report is None:
+            return
+        dialog = self.make_room_factory(self.lang, self.engine.lookup)
+        if dialog.exec() != 1 or dialog.value is None:
+            return
+        name, required = dialog.value
+        room = plan_room(self.report, target_bytes(required))
+        zh = self.lang == "zh"
+        if room.gap == 0:
+            self.show_info(
+                f"《{name}》需要 {gb(required)}，现在就装得下，不用清理。"
+                if zh
+                else f"{name} needs {gb(required)}; it already fits."
+            )
+            return
+        self.open_checklist(room.suggested, room.gap, room.recommended)
+        self.window.title.setText(
+            f"为《{name}》腾地方 · 还差 {gb(room.gap)}"
+            if zh
+            else f"Make room for {name} · {gb(room.gap)} missing"
+        )
+
     def start_clean(self, selected: list[str]) -> None:
         if self.report is None or self.ctx is None or not selected:
             return
@@ -147,6 +178,9 @@ class Shell(QObject):
     def back_home(self) -> None:
         self.window.home()
         self.rescan()
+
+    def _show_info(self, message: str) -> None:
+        QMessageBox.information(self.window, "CryoSpace", message)
 
     def _show_error(self, message: str) -> None:
         QMessageBox.warning(self.window, "CryoSpace", tr(strings.FAILED, self.lang) + message)

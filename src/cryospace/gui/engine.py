@@ -44,6 +44,20 @@ def _cloud_statuses(report: ScanReport, ctx: ScanContext) -> dict[str, CloudStat
     return cli._cloud_statuses(report, ctx.steam_root)
 
 
+def _lookup(text: str) -> tuple[str, int] | None:
+    """A store link or app id → (game name, required bytes), or None."""
+    from cryospace import cli
+    from cryospace.store import fetch_requirement, parse_app_id
+
+    app_id = parse_app_id(text)
+    if app_id is None:
+        return None
+    info = fetch_requirement(app_id)
+    if info is None:
+        return None
+    return (info.name_zh if cli.default_lang() == "zh" else info.name_en, info.bytes)
+
+
 @dataclass
 class Engine:
     scan: Callable[[str], tuple[ScanContext, ScanReport]]
@@ -54,6 +68,7 @@ class Engine:
     cloud_statuses: Callable[[ScanReport, ScanContext], dict[str, CloudStatus]] = field(
         default=_cloud_statuses
     )
+    lookup: Callable[[str], tuple[str, int] | None] = field(default=_lookup)
 
 
 def _scan(drive: str) -> tuple[ScanContext, ScanReport]:
