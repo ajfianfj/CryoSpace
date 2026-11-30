@@ -21,13 +21,18 @@ FAILED = Text("出错了：", "Something went wrong: ")
 # Home
 DRIVE = Text("硬盘", "Drive")
 USAGE = Text("{drive} 盘 {total} · 已用 {used}", "Drive {drive}: {total} · {used} used")
-LEGEND = Text(
-    "■ 系统和其他 {system}　■ 游戏 {games}　■ 可清理 {cleanable}　剩余 {free}",
-    "■ System & other {system}   ■ Games {games}   ■ Cleanable {cleanable}   Free {free}",
+LEGEND_PARTS = (
+    Text("系统和其他 {v}", "System & other {v}"),
+    Text("游戏 {v}", "Games {v}"),
+    Text("可清理 {v}", "Cleanable {v}"),
+    Text("剩余 {v}", "Free {v}"),
 )
 AFTER_CLEANING = Text("安全腾出空间后", "After safely freeing space")
 MORE_GAMES = Text("还能再装约 {n} 款大作", "Room for about {n} more big games")
-RECLAIM_BASIS = Text("可腾出 {reclaim}（按{basis}换算）", "{reclaim} can be freed (at {basis})")
+RECLAIM_BASIS = Text(
+    "可腾出 {reclaim}，其中 {gained} 款靠清理（按{basis}换算）",
+    "{reclaim} can be freed; {gained} of these games thanks to cleaning (at {basis})",
+)
 BASIS_YOURS = Text("你的游戏平均大小 {avg}", "your games' average size {avg}")
 BASIS_TYPICAL = Text("一款大作约 {avg}", "a typical big game, {avg}")
 MAKE_ROOM = Text("装新游戏，帮我腾地方", "Make room for a new game")
