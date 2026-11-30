@@ -168,3 +168,51 @@ def test_home_compress_button_opens_compress_page(
     shell.home.compress_button.click()
     assert shell.window.current_name() == "compress"
     assert r"C:\Program Files\Tool" in shell.window.page("compress").visible_text()  # type: ignore[attr-defined]
+
+
+def test_settings_and_emergency_pages_open(qtbot: QtBot, make_ctx: MakeCtx) -> None:
+    from test_settings_gui import protection
+
+    shell = Shell("zh", flow_engine(make_ctx, []))
+    shell.protection_services = protection([])
+    shell.emergency_steps = [lambda progress: "s"] * 5
+    _ready(qtbot, shell)
+    shell.home.settings_button.click()
+    assert shell.window.current_name() == "settings"
+    shell.window.home()
+    shell.home.emergency_clicked.emit()
+    assert shell.window.current_name() == "emergency"
+
+
+def test_emergency_still_short_opens_checklist(qtbot: QtBot, make_ctx: MakeCtx) -> None:
+    shell = Shell("zh", flow_engine(make_ctx, []))
+    shell.engine.system_free = lambda: 100
+    shell.emergency_steps = [lambda progress: "s"] * 5
+    _ready(qtbot, shell)
+    shell.open_emergency()
+    shell.window.page("emergency").run_all_button.click()  # type: ignore[attr-defined]
+    qtbot.waitUntil(lambda: shell.window.current_name() == "checklist", timeout=5000)
+    assert shell.checklist.ticked() == []  # the user decides; nothing pre-ticked
+
+
+def test_onboarding_only_on_first_run(qtbot: QtBot, make_ctx: MakeCtx) -> None:
+    from cryospace.settings import Settings
+
+    shown: list[bool] = []
+
+    class FakeOnboarding:
+        def __init__(self, lang: str, services: Any) -> None:
+            shown.append(True)
+
+        def exec(self) -> int:
+            s = Settings.load()
+            s.onboarded = True
+            s.save()
+            return 1
+
+    for _ in range(2):
+        shell = Shell("zh", flow_engine(make_ctx, []))
+        shell.onboarding_factory = FakeOnboarding
+        qtbot.addWidget(shell.window)
+        shell.maybe_onboard()
+    assert shown == [True]

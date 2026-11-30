@@ -28,6 +28,8 @@ class Settings:
     overrides: dict[str, str] = field(default_factory=dict)
     rebound_margin: bool = True
     protect_asked: bool = False
+    language: str = "auto"  # auto | zh | en
+    onboarded: bool = False
     path: Path = field(default_factory=default_path, repr=False, compare=False)
 
     @staticmethod
@@ -50,6 +52,10 @@ class Settings:
             s.rebound_margin = raw["rebound_margin"]
         if isinstance(raw.get("protect_asked"), bool):
             s.protect_asked = raw["protect_asked"]
+        if raw.get("language") in ("auto", "zh", "en"):
+            s.language = raw["language"]
+        if isinstance(raw.get("onboarded"), bool):
+            s.onboarded = raw["onboarded"]
         return s
 
     def save(self) -> bool:
@@ -58,6 +64,8 @@ class Settings:
             "overrides": self.overrides,
             "rebound_margin": self.rebound_margin,
             "protect_asked": self.protect_asked,
+            "language": self.language,
+            "onboarded": self.onboarded,
         }
         tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.{secrets.token_hex(3)}.tmp")
         try:

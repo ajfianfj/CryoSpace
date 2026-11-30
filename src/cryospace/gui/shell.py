@@ -13,12 +13,22 @@ from cryospace.display import gb
 from cryospace.gui import strings
 from cryospace.gui.dialogs.confirm import ConfirmDialog
 from cryospace.gui.dialogs.make_room import MakeRoomDialog
-from cryospace.gui.engine import Engine, real_compress_services, real_engine
+from cryospace.gui.dialogs.onboarding import OnboardingDialog
+from cryospace.gui.engine import (
+    EmergencyStep,
+    Engine,
+    real_compress_services,
+    real_emergency_steps,
+    real_engine,
+    real_protection_services,
+)
 from cryospace.gui.main_window import MainWindow
 from cryospace.gui.pages.checklist import ChecklistPage
 from cryospace.gui.pages.compress import CompressPage, CompressServices
+from cryospace.gui.pages.emergency import EmergencyPage
 from cryospace.gui.pages.home import HomePage
 from cryospace.gui.pages.result import ResultPage
+from cryospace.gui.pages.settings import ProtectionServices, SettingsPage
 from cryospace.gui.strings import tr
 from cryospace.gui.theme import is_dark
 from cryospace.gui.worker import run_in_background
@@ -63,6 +73,9 @@ class Shell(QObject):
         self.show_info: Callable[[str], None] = self._show_info
         self.make_room_factory: Callable[..., Any] = MakeRoomDialog
         self.compress_services: CompressServices | None = None
+        self.protection_services: ProtectionServices | None = None
+        self.emergency_steps: list[EmergencyStep] | None = None
+        self.onboarding_factory: Callable[..., Any] = OnboardingDialog
         self.bridge = UiBridge(self, lang)
 
         self.home = HomePage(lang, dark=is_dark())
@@ -78,6 +91,8 @@ class Shell(QObject):
         self.home.free_up_clicked.connect(self.open_checklist)
         self.home.make_room_clicked.connect(self.make_room)
         self.home.compress_clicked.connect(self.open_compress)
+        self.home.settings_clicked.connect(self.open_settings)
+        self.home.emergency_clicked.connect(self.open_emergency)
         self.checklist.run_requested.connect(self.start_clean)
         self.result.home_clicked.connect(self.back_home)
 
@@ -122,6 +137,37 @@ class Shell(QObject):
             return
         self.checklist.load(self.report, preselect, need_bytes, recommended or [])
         self.window.navigate("checklist", tr(title, self.lang))
+
+    def _protection(self) -> ProtectionServices:
+        return self.protection_services or real_protection_services(self.lang)
+
+    def maybe_onboard(self) -> None:
+        """First run only: faster/smaller and the daily-check question (spec 6A/6B)."""
+        from cryospace.settings import Settings
+
+        if Settings.load().onboarded:
+            return
+        self.onboarding_factory(self.lang, self._protection()).exec()
+
+    def open_settings(self) -> None:
+        page = SettingsPage(self.lang, self._protection())
+        self.window.add_page("settings", page)
+        page.reload()
+        self.window.navigate("settings", tr(strings.SETTINGS, self.lang))
+
+    def open_emergency(self) -> None:
+        steps = self.emergency_steps or real_emergency_steps(self.engine, self.lang)
+        page = EmergencyPage(self.lang, steps)
+        page.finished.connect(self._emergency_finished)
+        self.window.add_page("emergency", page)
+        self.window.navigate("emergency", tr(strings.EMERGENCY_BUTTON, self.lang))
+
+    def _emergency_finished(self) -> None:
+        """Step 4: still short, so the user decides on system items and idle games."""
+        from cryospace.guard.emergency import CREATE_ONLY_ABOVE
+
+        if self.engine.system_free() < CREATE_ONLY_ABOVE and self.report is not None:
+            self.open_checklist(preselect=[], title=strings.EMERGENCY_BUTTON)
 
     def open_compress(self) -> None:
         services = self.compress_services or real_compress_services()
@@ -199,5 +245,6 @@ class Shell(QObject):
 def build(lang: str) -> MainWindow:
     shell = Shell(lang)
     shell.setParent(shell.window)  # the controller lives as long as the window
+    shell.maybe_onboard()
     shell.start()
     return shell.window

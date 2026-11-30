@@ -20,6 +20,9 @@ from cryospace.steam_cloud import CloudStatus
 
 if TYPE_CHECKING:
     from cryospace.gui.pages.compress import CompressServices
+    from cryospace.gui.pages.settings import ProtectionServices
+
+EmergencyStep = Callable[[Callable[[str], None]], str]
 
 
 def _clean(
@@ -191,3 +194,102 @@ def _decompress(key: str) -> TargetResult | None:
     from cryospace.compress import software
 
     return software.decompress_target(key, State.load())
+
+
+def real_protection_services(lang: str) -> ProtectionServices:
+    from cryospace.gui.pages.settings import ProtectionServices
+
+    def daily_on() -> bool:
+        from cryospace.guard import task
+
+        return task.installed()[task.DAILY]
+
+    def emergency_in_place() -> bool:
+        from cryospace.guard import emergency
+
+        return emergency.exists()
+
+    def turn_on() -> bool:
+        from cryospace.guard import emergency, task
+
+        emergency.ensure_emergency_file()
+        return task.install_daily(task.guard_command())
+
+    def turn_off() -> None:
+        from cryospace.guard import task
+
+        task.uninstall()
+
+    def undoable() -> list[tuple[str, str]]:
+        from cryospace.clean import history
+
+        return [(e.item_id, e.title.for_lang(lang)) for e in history.undoable()]
+
+    def undo(item_id: str) -> bool:
+        from cryospace import cli
+        from cryospace.clean import history
+        from cryospace.clean.actions import Outcome
+        from cryospace.model import ProcessCommandRunner
+
+        for entry in history.undoable():
+            if entry.item_id == item_id:
+                outcome = history.undo(
+                    entry, ProcessCommandRunner(), cli.is_admin(), cli.launcher, cli.history_path()
+                )
+                return outcome is Outcome.DONE
+        return False
+
+    return ProtectionServices(daily_on, emergency_in_place, turn_on, turn_off, undoable, undo)
+
+
+def real_emergency_steps(engine: Engine, lang: str) -> list[EmergencyStep]:
+    """Emergency mode (spec section 6B), step by step. Nothing here writes reports."""
+    from cryospace import checklist
+    from cryospace.display import gb
+    from cryospace.guard import check, emergency
+    from cryospace.model import Category
+
+    zh = lang == "zh"
+
+    def release(progress: Callable[[str], None]) -> str:
+        freed = emergency.release_emergency_file()
+        if freed:
+            return f"① 已释放救急空间 {gb(freed)}" if zh else f"1. Released {gb(freed)}"
+        return "① 没有救急空间文件" if zh else "1. No emergency file"
+
+    def clean_safe(progress: Callable[[str], None]) -> str:
+        drive = os.environ.get("SYSTEMDRIVE", "C:")[:1].upper()
+        ctx, report = engine.scan(drive)
+        safe = [
+            i.id
+            for i in report.items
+            if i.category is Category.SAFE_DELETE and checklist.is_available(i)
+        ]
+        if not safe:
+            return "② 没有可清理的缓存" if zh else "2. No caches to clear"
+        run = engine.clean(report, ctx, safe, [], lambda text: None)
+        freed = run.freed_on(drive)
+        return f"② 清理缓存，腾出 {gb(freed)}" if zh else f"2. Cleared caches: {gb(freed)}"
+
+    def compress(progress: Callable[[str], None]) -> str:
+        from cryospace import cli
+
+        report = check.run_guard(cli.real_guard_env())
+        count = len(report.compressed)
+        return f"③ 压缩了 {count} 个软件" if zh else f"3. Compressed {count} programs"
+
+    def decide(progress: Callable[[str], None]) -> str:
+        return (
+            "④ 如果还不够，接下来会打开清单"
+            if zh
+            else "4. If still short, the checklist opens next"
+        )
+
+    def recreate(progress: Callable[[str], None]) -> str:
+        if emergency.ensure_emergency_file(free=engine.system_free()):
+            return "⑤ 已重新建立救急空间" if zh else "5. Emergency space re-created"
+        return (
+            "⑤ 空间还不够，暂时不重建救急空间" if zh else "5. Not enough room to re-create it yet"
+        )
+
+    return [release, clean_safe, compress, decide, recreate]
