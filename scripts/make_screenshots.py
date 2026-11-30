@@ -24,6 +24,7 @@ from cryospace.clean.actions import ActionResult, Outcome
 from cryospace.clean.executor import RunResult
 from cryospace.compress.state import Entry, State
 from cryospace.gui import theme
+from cryospace.gui.dialogs.make_room import MakeRoomDialog
 from cryospace.gui.engine import Engine
 from cryospace.gui.pages.compress import CompressServices
 from cryospace.gui.shell import Shell
@@ -267,6 +268,31 @@ def shoot(app: QApplication, lang: str, dark: bool) -> list[Path]:
         shots.append(path)
 
     save("home")
+
+    # "Install a new game, make room": the store lookup, then the checklist it opens.
+    dialog = MakeRoomDialog(lang, shell.engine.lookup)
+    dialog.input.setText("https://store.steampowered.com/app/1/")
+    dialog.look_up()
+    while dialog.value is None:
+        app.processEvents()
+    dialog.resize(560, dialog.sizeHint().height())
+    dialog.show()
+    _settle(app)
+    path = OUT / f"make-room-{suffix}.png"
+    dialog.grab().save(str(path))
+    dialog.close()
+
+    class Answered:
+        def __init__(self, *args: object) -> None:
+            self.value = dialog.value
+
+        def exec(self) -> int:
+            return 1
+
+    shell.make_room_factory = Answered
+    shell.make_room()
+    save("make-room-checklist")
+    shell.window.home()
     shell.open_checklist()
     save("checklist")
     ctx, report = example_report()
@@ -301,7 +327,7 @@ def main() -> int:
         OUT / "demo.gif",
         save_all=True,
         append_images=images[1:],
-        duration=[2200, 2200, 2200, 2200],
+        duration=2200,
         loop=0,
         optimize=True,
     )

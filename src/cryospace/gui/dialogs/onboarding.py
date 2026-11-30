@@ -42,6 +42,11 @@ T = {
         "folders get compressed; nothing is ever deleted",
     ),
     "start": Text("开始使用", "Get started"),
+    "failed": Text(
+        "没能开启每天检查（可能无法创建计划任务）。可以直接点“开始使用”，以后在设置里再试。",
+        "The daily check could not be turned on (the scheduled task was not created). "
+        "Click Get started to go on; you can try again in Settings.",
+    ),
 }
 
 
@@ -49,6 +54,7 @@ class OnboardingDialog(QDialog):
     def __init__(self, lang: str, services: ProtectionServices) -> None:
         super().__init__()
         self.services = services
+        self.lang = lang
         self.setWindowTitle(T["title"].for_lang(lang))
         self.setMinimumWidth(520)
         layout = QVBoxLayout(self)
@@ -64,6 +70,10 @@ class OnboardingDialog(QDialog):
         self.protect_box = QCheckBox(T["protect"].for_lang(lang))
         self.protect_box.setChecked(False)
         layout.addWidget(self.protect_box)
+        self.status = QLabel()
+        self.status.setObjectName("badge")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         start = QPushButton(T["start"].for_lang(lang))
@@ -78,6 +88,14 @@ class OnboardingDialog(QDialog):
         settings.onboarded = True
         settings.protect_asked = True
         settings.save()
-        if self.protect_box.isChecked():
-            self.services.turn_on()
+        if self.protect_box.isChecked() and not self._turn_on():
+            self.protect_box.setChecked(False)
+            self.status.setText(T["failed"].for_lang(self.lang))
+            return
         self.accept()
+
+    def _turn_on(self) -> bool:
+        try:
+            return self.services.turn_on()
+        except Exception:  # schtasks or the file system said no; the user is told instead
+            return False

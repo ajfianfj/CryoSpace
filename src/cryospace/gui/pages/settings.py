@@ -25,6 +25,9 @@ from cryospace.settings import Settings
 
 T = {
     "language": Text("界面语言", "Language"),
+    "restart": Text(
+        "重新打开 CryoSpace 后换成新的语言。", "The new language is used after reopening CryoSpace."
+    ),
     "auto": Text("跟随系统", "Follow Windows"),
     "mode": Text("压缩模式", "Compression mode"),
     "faster": Text("更快（软件和游戏都不会变慢）", "Faster (nothing gets slower)"),
@@ -49,6 +52,13 @@ T = {
     "off": Text("未开启。", "Off."),
     "turn_on": Text("开启", "Turn on"),
     "turn_off": Text("关闭", "Turn off"),
+    "turn_on_failed": Text(
+        "没能开启每天检查（可能无法创建计划任务），可以再试一次。",
+        "The daily check could not be turned on (the scheduled task was not created); try again.",
+    ),
+    "turn_off_failed": Text(
+        "没能关闭每天检查，可以再试一次。", "The daily check could not be turned off; try again."
+    ),
     "emergency_ok": Text(
         "1G 救急空间：已就位（不能关闭，磁盘满时第一个释放）",
         "1 GB emergency space: in place (always on; released first when full)",
@@ -101,6 +111,10 @@ class SettingsPage(QWidget):
         margin_risk.setObjectName("muted")
         margin_risk.setWordWrap(True)
         form.addRow(t("language", lang), self.language_box)
+        self.language_note = QLabel()
+        self.language_note.setObjectName("muted")
+        self.language_note.setWordWrap(True)
+        form.addRow("", self.language_note)
         form.addRow(t("mode", lang), self.mode_box)
         form.addRow("", self.margin_box)
         form.addRow("", margin_risk)
@@ -119,9 +133,13 @@ class SettingsPage(QWidget):
         box.addLayout(head)
         self.protection_label = QLabel()
         self.protection_label.setWordWrap(True)
+        self.protect_status = QLabel()
+        self.protect_status.setObjectName("badge")
+        self.protect_status.setWordWrap(True)
         self.emergency_label = QLabel()
         self.emergency_label.setObjectName("muted")
         box.addWidget(self.protection_label)
+        box.addWidget(self.protect_status)
         box.addWidget(self.emergency_label)
         layout.addWidget(card)
 
@@ -148,6 +166,7 @@ class SettingsPage(QWidget):
         self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(s.mode)))
         self.margin_box.setChecked(s.rebound_margin)
         self._loading = False
+        self._show_language_note()
         self._show_protection()
         while self.undo_area.count():
             entry = self.undo_area.takeAt(0)
@@ -177,11 +196,35 @@ class SettingsPage(QWidget):
         self.emergency_label.setText(t(key, self.lang))
 
     def _toggle(self) -> None:
-        if self.services.daily_on():
+        """Creating or deleting the scheduled task runs schtasks: keep it off the UI thread."""
+        turning_on = not self.services.daily_on()
+        self.protect_button.setEnabled(False)
+        self.protect_status.setText("")
+
+        def job(progress: Any) -> bool:
+            if turning_on:
+                return self.services.turn_on()
             self.services.turn_off()
-        else:
-            self.services.turn_on()
+            return True
+
+        run_in_background(
+            job,
+            lambda ok: self._toggled(bool(ok), turning_on),
+            lambda _m: self._toggled(False, turning_on),
+        )
+
+    def _toggled(self, ok: bool, turning_on: bool) -> None:
+        self.protect_button.setEnabled(True)
         self._show_protection()
+        failed = "turn_on_failed" if turning_on else "turn_off_failed"
+        self.protect_status.setText("" if ok else t(failed, self.lang))
+
+    def _show_language_note(self) -> None:
+        from cryospace import cli
+
+        chosen = str(self.language_box.currentData())
+        shown = chosen if chosen in ("zh", "en") else cli.default_lang()
+        self.language_note.setText(t("restart", self.lang) if shown != self.lang else "")
 
     def _save(self) -> None:
         if self._loading:
@@ -191,6 +234,7 @@ class SettingsPage(QWidget):
         s.mode = str(self.mode_box.currentData())
         s.rebound_margin = self.margin_box.isChecked()
         s.save()
+        self._show_language_note()
 
     def _undo(self, item_id: str) -> None:
         if not worker.begin_exclusive():

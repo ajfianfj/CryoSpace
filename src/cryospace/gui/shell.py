@@ -119,7 +119,8 @@ class Shell(QObject):
     def _scanned(self, value: tuple[ScanContext, ScanReport, list[str], int]) -> None:
         self.ctx, self.report, drives, system_free = value
         self.home.set_busy(False)
-        self.home.show_report(self.report, drives, system_free)
+        steam_found = self.ctx.steam_root is not None
+        self.home.show_report(self.report, drives, system_free, steam_found)
         if self._checklist_after_scan:
             self._checklist_after_scan = False
             self.open_checklist(preselect=[], title=strings.EMERGENCY_BUTTON)

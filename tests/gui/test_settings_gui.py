@@ -55,9 +55,11 @@ def test_protection_toggle_and_status(qtbot: QtBot) -> None:
     page.reload()
     assert "未开启" in page.protection_label.text()
     page.protect_button.click()
-    assert log == ["on"] and "已开启" in page.protection_label.text()
+    qtbot.waitUntil(lambda: "已开启" in page.protection_label.text(), timeout=3000)
+    assert log == ["on"] and page.protect_status.text() == ""
     page.protect_button.click()
-    assert log == ["on", "off"]
+    qtbot.waitUntil(lambda: log == ["on", "off"], timeout=3000)
+    qtbot.waitUntil(lambda: "未开启" in page.protection_label.text(), timeout=3000)
     assert "救急空间" in page.visible_text()
 
 

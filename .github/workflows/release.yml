@@ -15,10 +15,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: |
-          python -m venv .venv
-          .venv\Scripts\python -m pip install -e ".[gui,dev]" pyinstaller
-        shell: cmd
+      - run: python -m venv .venv
+      - run: .venv\Scripts\python -m pip install -e ".[gui,dev]" pyinstaller
       - run: powershell -ExecutionPolicy Bypass -File packaging\build.ps1
         shell: cmd
       - uses: softprops/action-gh-release@v2

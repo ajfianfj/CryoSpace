@@ -71,9 +71,17 @@ def _cloud_statuses(report: ScanReport, ctx: ScanContext) -> dict[str, CloudStat
     return cli._cloud_statuses(report, ctx.steam_root)
 
 
+def app_language() -> str:
+    """The language the window shows: the one chosen in Settings, else Windows'."""
+    from cryospace.cli import default_lang
+    from cryospace.settings import Settings
+
+    chosen = Settings.load().language
+    return chosen if chosen in ("zh", "en") else default_lang()
+
+
 def _lookup(text: str) -> tuple[str, int] | None:
     """A store link or app id → (game name, required bytes), or None."""
-    from cryospace import cli
     from cryospace.store import fetch_requirement, parse_app_id
 
     app_id = parse_app_id(text)
@@ -82,7 +90,7 @@ def _lookup(text: str) -> tuple[str, int] | None:
     info = fetch_requirement(app_id)
     if info is None:
         return None
-    return (info.name_zh if cli.default_lang() == "zh" else info.name_en, info.bytes)
+    return (info.name_zh if app_language() == "zh" else info.name_en, info.bytes)
 
 
 @dataclass
@@ -175,7 +183,7 @@ def _compress_all(progress: Callable[[str], None]) -> list[str]:
     from cryospace.display import gb
     from cryospace.settings import Settings
 
-    lang = cli.default_lang()
+    lang = app_language()
     lines: list[str] = []
     title = Text("压缩已安装的软件", "Compress installed software")
     root = steam.find_steam_root()

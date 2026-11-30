@@ -21,9 +21,7 @@ def build_window(lang: str, onboard: bool = True):  # type: ignore[no-untyped-de
 def run(argv: Sequence[str]) -> int:
     args = list(argv)
     if args and args[0] in HIDDEN_COMMANDS:
-        from cryospace import cli
-
-        return cli.main(args)
+        return _run_hidden(args)
 
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QFont
@@ -42,17 +40,41 @@ def run(argv: Sequence[str]) -> int:
     window = build_window(_language(), not smoke)
     window.show()
     if smoke:
-        QTimer.singleShot(200, window.close)
-        QTimer.singleShot(250, app.quit)
+        # Leave without the "a task is running, close anyway?" question: nobody is there
+        # to answer it, and the start-up scan may still be running.
+        QTimer.singleShot(200, window.hide)
+        QTimer.singleShot(250, lambda: app.exit(0))
     return int(app.exec())
 
 
-def _language() -> str:
-    from cryospace.cli import default_lang
-    from cryospace.settings import Settings
+def _run_hidden(args: list[str]) -> int:
+    """The windowed exe has no console: an uncaught exception would pop up PyInstaller's
+    error box in front of the user (or behind a scheduled task). Write it to a log instead."""
+    from cryospace import cli
 
-    chosen = getattr(Settings.load(), "language", "auto")
-    return chosen if chosen in ("zh", "en") else default_lang()
+    try:
+        return cli.main(args)
+    except Exception:
+        import os
+        import traceback
+        from datetime import datetime
+        from pathlib import Path
+
+        log = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CryoSpace" / "crash.log"
+        try:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with log.open("a", encoding="utf-8") as f:
+                f.write(f"--- {datetime.now().isoformat(timespec='seconds')} {args[0]}\n")
+                f.write(traceback.format_exc())
+        except OSError:
+            pass
+        return 1
+
+
+def _language() -> str:
+    from cryospace.gui.engine import app_language
+
+    return app_language()
 
 
 def main() -> None:

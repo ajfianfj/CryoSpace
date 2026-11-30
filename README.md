@@ -28,6 +28,7 @@ No installer and no account; nothing runs in the background unless you turn the 
 | | |
 |---|---|
 | ![Home](docs/images/home-en-light.png) | **See where your space went.** One bar for system, games, cleanable and free space, and one number: how many more big games fit after a safe clean-up. |
+| ![Make room](docs/images/make-room-checklist-en-light.png) | **Install a new game? Make room for it.** Paste a Steam store link (or just type the size). CryoSpace looks up what the game needs, adds a 10% margin and pre-ticks only safe, undoable items; anything permanent is suggested, never ticked for you. |
 | ![Checklist](docs/images/checklist-en-light.png) | **A checklist, not a black box.** Caches, update leftovers, shader caches, hibernation, restore points, Windows.old, WinSxS, idle Steam games. Every item explains what it is and what happens if you remove it. Nothing is touched unless you tick it. |
 | ![Compress](docs/images/compress-en-light.png) | **Transparent compression that's benchmarked on your PC.** Programs and games keep working exactly as before. Each game is timed on your own disk first, so loading never gets noticeably slower. Undo any time. |
 | ![Result](docs/images/result-en-dark.png) | **The real result, measured.** Freed space is measured from the drive before and after, not estimated. Light and dark themes follow Windows. |

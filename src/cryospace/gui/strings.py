@@ -19,6 +19,11 @@ CLOSE_REFUSED = Text(
     "Cleaning or compressing is in progress; please wait until it finishes.",
 )
 BUSY = Text("另一个任务正在进行，请等它完成。", "Another task is running; please wait.")
+STEAM_MISSING = Text(
+    "没有找到 Steam，所以清单里没有游戏相关的项目，“还能装几款”按常见大作的大小估算。",
+    "Steam was not found, so no game items are listed and 'games that fit' uses a typical "
+    "game size.",
+)
 SCANNING = Text("正在扫描……", "Scanning…")
 WORKING = Text("正在处理，请稍候……", "Working, please wait…")
 FAILED = Text("出错了：", "Something went wrong: ")

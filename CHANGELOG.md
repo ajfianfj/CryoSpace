@@ -10,6 +10,9 @@
   - settings, first-run setup, emergency mode, undo
 - Light and dark themes follow Windows. Chinese and English.
 - Release zip ships `CryoSpace.exe` (windowed) and `cryospace-cli.exe`. Background commands (`_guard`, the elevated helper) run without a window.
+- Only one disk-changing task runs at a time, and the window can't be closed during one.
+- Says when Steam isn't found, when the daily check couldn't be turned on, and that a new language applies after reopening.
+- A crash in a background command goes to `%LOCALAPPDATA%\CryoSpace\crash.log` instead of an error box.
 
 ## 0.4.0 — compression and full-disk protection
 - Transparent WOF compression of programs and Steam games:

@@ -119,6 +119,11 @@ class HomePage(QWidget):
         self.legend.setObjectName("muted")
         self.legend.setWordWrap(True)
         layout.addWidget(self.legend)
+        self.steam_note = QLabel()
+        self.steam_note.setObjectName("muted")
+        self.steam_note.setWordWrap(True)
+        self.steam_note.setVisible(False)
+        layout.addWidget(self.steam_note)
 
         self.card = QFrame()
         self.card.setObjectName("success")
@@ -189,8 +194,12 @@ class HomePage(QWidget):
         ):
             button.setEnabled(not busy)
 
-    def show_report(self, report: ScanReport, drives: list[str], system_free: int) -> None:
+    def show_report(
+        self, report: ScanReport, drives: list[str], system_free: int, steam_found: bool = True
+    ) -> None:
         lang = self.lang
+        self.steam_note.setText("" if steam_found else tr(strings.STEAM_MISSING, lang))
+        self.steam_note.setVisible(not steam_found)
         d = report.drive
         seg = usage_segments(report)
         self._setting_drives = True
