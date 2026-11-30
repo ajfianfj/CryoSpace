@@ -2,7 +2,7 @@
 
 **Fit more Steam games on a 256 GB SSD — without making anything slower.**
 
-[![CI](https://github.com/OWNER/CryoSpace/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/CryoSpace/actions/workflows/ci.yml)
+[![CI](https://github.com/ajfianfj/CryoSpace/actions/workflows/ci.yml/badge.svg)](https://github.com/ajfianfj/CryoSpace/actions/workflows/ci.yml)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-blue)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
@@ -17,7 +17,7 @@ CryoSpace finds the space you can safely get back and explains every item in pla
 
 ## Download
 
-Grab the latest `CryoSpace-x.y.z.zip` from [Releases](https://github.com/OWNER/CryoSpace/releases), unzip it, and run `CryoSpace.exe`.
+Grab the latest `CryoSpace-x.y.z.zip` from [Releases](https://github.com/ajfianfj/CryoSpace/releases), unzip it, and run `CryoSpace.exe`.
 
 No installer and no account; nothing runs in the background unless you turn the daily check on.
 

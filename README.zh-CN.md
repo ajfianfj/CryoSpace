@@ -12,7 +12,7 @@ CryoSpace 找出可以安全腾出的空间，用大白话解释每一项，再�
 
 ## 下载
 
-在 [Releases](https://github.com/OWNER/CryoSpace/releases) 下载最新的 `CryoSpace-x.y.z.zip`，解压后双击 `CryoSpace.exe` 就能用。
+在 [Releases](https://github.com/ajfianfj/CryoSpace/releases) 下载最新的 `CryoSpace-x.y.z.zip`，解压后双击 `CryoSpace.exe` 就能用。
 
 不用安装，不用注册账号。除非你自己开启"每天检查"，否则不会在后台运行任何东西。
 
