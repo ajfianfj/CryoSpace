@@ -7,11 +7,19 @@ import os
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
 
+from cryospace import steam
 from cryospace.clean.executor import RunResult
+from cryospace.compress.software import TargetResult
+from cryospace.compress.state import State
 from cryospace.model import ScanContext, Text
 from cryospace.scanner import ScanReport
 from cryospace.steam_cloud import CloudStatus
+
+if TYPE_CHECKING:
+    from cryospace.gui.pages.compress import CompressServices
 
 
 def _clean(
@@ -107,3 +115,79 @@ def real_engine() -> Engine:
     return Engine(
         scan=_scan, drives=_drives, system_free=_system_free, default_drive=_default_drive
     )
+
+
+def real_compress_services() -> CompressServices:
+    from cryospace.gui.pages.compress import CompressServices
+
+    return CompressServices(
+        programs=_programs,
+        games=_games,
+        state=_state,
+        compress_all=_compress_all,
+        decompress=_decompress,
+    )
+
+
+def _programs() -> list[Path]:
+    from cryospace import cli
+
+    return cli.software_folders_here()
+
+
+def _games() -> list[steam.SteamGame]:
+    root = steam.find_steam_root()
+    return steam.load_games(root) if root else []
+
+
+def _state() -> State:
+    return State.load()
+
+
+def _compress_all(progress: Callable[[str], None]) -> list[str]:
+    """Programs through the elevated plan (Program Files needs admin), then each Steam game
+    in-process with its own benchmark — the same as `cryospace compress`."""
+    from datetime import UTC, datetime
+
+    from cryospace import checklist, cli, win32
+    from cryospace.clean import executor
+    from cryospace.clean.plan import CleanPlan, PlanItem
+    from cryospace.compress import games
+    from cryospace.display import gb
+    from cryospace.settings import Settings
+
+    lang = cli.default_lang()
+    lines: list[str] = []
+    title = Text("压缩已安装的软件", "Compress installed software")
+    root = steam.find_steam_root()
+    plan = CleanPlan(
+        os.environ.get("SYSTEMDRIVE", "C:")[:1].upper(),
+        [PlanItem("compress-software", title, (), 0, False)],
+        datetime.now(UTC),
+        str(root) if root else None,
+        str(cli._profile()) if cli._profile() else None,
+    )
+    progress(title.for_lang(lang) + "…")
+    run = executor.run_plan(plan, cli.env_for_plan(plan, cli.is_admin()), cli.launcher)
+    for r in run.results:
+        freed = f" {gb(r.freed_bytes)}" if r.freed_bytes else ""
+        line = f"{title.for_lang(lang)}: {checklist.OUTCOME_TEXT[r.outcome].for_lang(lang)}{freed}"
+        lines.append(line)
+        progress(line)
+    settings, state = Settings.load(), State.load()
+    running = win32.running_exe_paths()
+    for game in _games():
+        progress(f"{game.name}…")
+        result = games.compress_game(
+            game, settings.mode_for(games.game_key(game.app_id)), state, running
+        )
+        line = cli.target_line(game.name, result, lang)
+        lines.append(line)
+        progress(line)
+    return lines
+
+
+def _decompress(key: str) -> TargetResult | None:
+    from cryospace.compress import software
+
+    return software.decompress_target(key, State.load())

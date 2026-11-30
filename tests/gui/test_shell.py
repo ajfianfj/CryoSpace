@@ -155,3 +155,16 @@ def test_clean_failure_is_shown(qtbot: QtBot, make_ctx: MakeCtx) -> None:
     qtbot.waitUntil(lambda: bool(shown), timeout=5000)
     assert "disk full" in shown[0]
     assert shell.checklist.run_button.isEnabled()
+
+
+def test_home_compress_button_opens_compress_page(
+    qtbot: QtBot, make_ctx: MakeCtx, tmp_path: Any
+) -> None:
+    from test_compress_page import services
+
+    shell = Shell("zh", flow_engine(make_ctx, []))
+    shell.compress_services = services(tmp_path, [])
+    _ready(qtbot, shell)
+    shell.home.compress_button.click()
+    assert shell.window.current_name() == "compress"
+    assert r"C:\Program Files\Tool" in shell.window.page("compress").visible_text()  # type: ignore[attr-defined]

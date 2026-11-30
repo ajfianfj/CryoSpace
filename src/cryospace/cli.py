@@ -191,12 +191,16 @@ OUTCOME_WORDS = {
 }
 
 
-def _print_target(name: str, result: TargetResult, lang: str) -> None:
+def target_line(name: str, result: TargetResult, lang: str) -> str:
     word = OUTCOME_WORDS.get(result.outcome, Text(result.outcome, result.outcome)).for_lang(lang)
     algo = f" [{result.algo.name}]" if result.algo and result.outcome == "compressed" else ""
     saved = f"，省下 {gb(result.saved)}" if lang == "zh" else f", saved {gb(result.saved)}"
     tail = saved if result.outcome == "compressed" else ""
-    print(f"  {name}: {word}{algo}{tail}")
+    return f"{name}: {word}{algo}{tail}"
+
+
+def _print_target(name: str, result: TargetResult, lang: str) -> None:
+    print("  " + target_line(name, result, lang))
 
 
 def cmd_settings(args: argparse.Namespace, lang: str) -> int:

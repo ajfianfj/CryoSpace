@@ -13,9 +13,10 @@ from cryospace.display import gb
 from cryospace.gui import strings
 from cryospace.gui.dialogs.confirm import ConfirmDialog
 from cryospace.gui.dialogs.make_room import MakeRoomDialog
-from cryospace.gui.engine import Engine, real_engine
+from cryospace.gui.engine import Engine, real_compress_services, real_engine
 from cryospace.gui.main_window import MainWindow
 from cryospace.gui.pages.checklist import ChecklistPage
+from cryospace.gui.pages.compress import CompressPage, CompressServices
 from cryospace.gui.pages.home import HomePage
 from cryospace.gui.pages.result import ResultPage
 from cryospace.gui.strings import tr
@@ -61,6 +62,7 @@ class Shell(QObject):
         self.show_error: Callable[[str], None] = self._show_error
         self.show_info: Callable[[str], None] = self._show_info
         self.make_room_factory: Callable[..., Any] = MakeRoomDialog
+        self.compress_services: CompressServices | None = None
         self.bridge = UiBridge(self, lang)
 
         self.home = HomePage(lang, dark=is_dark())
@@ -75,6 +77,7 @@ class Shell(QObject):
         self.home.rescan_clicked.connect(self.rescan)
         self.home.free_up_clicked.connect(self.open_checklist)
         self.home.make_room_clicked.connect(self.make_room)
+        self.home.compress_clicked.connect(self.open_compress)
         self.checklist.run_requested.connect(self.start_clean)
         self.result.home_clicked.connect(self.back_home)
 
@@ -119,6 +122,13 @@ class Shell(QObject):
             return
         self.checklist.load(self.report, preselect, need_bytes, recommended or [])
         self.window.navigate("checklist", tr(title, self.lang))
+
+    def open_compress(self) -> None:
+        services = self.compress_services or real_compress_services()
+        page = CompressPage(self.lang, services)
+        self.window.add_page("compress", page)
+        page.reload()
+        self.window.navigate("compress", tr(strings.COMPRESS, self.lang))
 
     def make_room(self) -> None:
         """spec §4: target = need × 1.1; safe and reversible items pre-ticked, permanent ones
