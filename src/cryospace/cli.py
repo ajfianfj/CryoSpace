@@ -9,25 +9,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from cryospace import __version__, steam
-from cryospace.model import Category, ScanContext, ScanItem, Status, Text
+from cryospace.display import CATEGORY_NAMES, PERMANENT, gb, size_text
+from cryospace.model import ScanContext
 from cryospace.scanner import Scanner, ScanReport
 
-CATEGORY_NAMES = {
-    Category.SAFE_DELETE: Text("放心删", "Safe to delete"),
-    Category.SHADER_CACHE: Text("着色器缓存", "Shader caches"),
-    Category.SYSTEM: Text("系统级", "System"),
-    Category.GAME_CONTENT: Text("游戏内容", "Game content"),
-    Category.UNINSTALL: Text("可以卸载的游戏", "Games you could uninstall"),
-    Category.COMPRESSION: Text("透明压缩", "Transparent compression"),
-}
-
-STATUS_TEXT = {
-    Status.NEEDS_ADMIN: Text("需要管理员权限", "needs admin"),
-    Status.NOT_MEASURED: Text("未测量", "not measured"),
-}
-
-ESTIMATE = Text("估算", "estimate")
-PERMANENT = Text("[永久]", "[permanent]")
+__all__ = ["gb", "main", "render"]
 
 
 class UsageError(Exception):
@@ -37,28 +23,6 @@ class UsageError(Exception):
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:  # type: ignore[override]
         raise UsageError(message)
-
-
-def gb(n: int) -> str:
-    """Decimal gigabytes, as Steam and drive labels show them; small sizes in MB."""
-    if 0 < n < 100_000_000:
-        return f"{max(1, round(n / 1_000_000))} MB"
-    return f"{n / 1_000_000_000:.1f} G"
-
-
-def _t(text: Text, lang: str) -> str:
-    return text.for_lang(lang)
-
-
-def _size_text(item: ScanItem, lang: str) -> str:
-    if item.bytes is None:
-        return STATUS_TEXT.get(item.status, STATUS_TEXT[Status.NOT_MEASURED]).for_lang(lang)
-    size = gb(item.bytes)
-    if item.status is Status.ESTIMATED:
-        size += f"（{_t(ESTIMATE, lang)}）" if lang == "zh" else f" ({_t(ESTIMATE, lang)})"
-    elif item.status is Status.PARTIAL:
-        size += "+"
-    return size
 
 
 def render(report: ScanReport, lang: str) -> str:
@@ -76,7 +40,7 @@ def render(report: ScanReport, lang: str) -> str:
         "",
     ]
     for total in report.totals:
-        name = _t(CATEGORY_NAMES[total.category], lang)
+        name = CATEGORY_NAMES[total.category].for_lang(lang)
         more = "+" if total.any_unmeasured else ""
         lines.append(
             f"【{name}】 {gb(total.bytes)}{more}" if zh else f"[{name}] {gb(total.bytes)}{more}"
@@ -85,7 +49,7 @@ def render(report: ScanReport, lang: str) -> str:
             mark = "☑" if item.default_checked else "☐"
             tags = []
             if item.permanent:
-                tags.append(_t(PERMANENT, lang))
+                tags.append(PERMANENT.for_lang(lang))
             if item.frees_other_drive(d.drive):
                 tags.append(
                     f"[腾出的是 {item.frees_drive} 盘]"
@@ -93,10 +57,10 @@ def render(report: ScanReport, lang: str) -> str:
                     else f"[frees drive {item.frees_drive}]"
                 )
             tag_text = (" " + " ".join(tags)) if tags else ""
-            lines.append(f"  {mark} {_t(item.title, lang)}  {_size_text(item, lang)}{tag_text}")
-            lines.append(f"      {_t(item.explanation, lang)}")
+            lines.append(f"  {mark} {item.title.for_lang(lang)}  {size_text(item, lang)}{tag_text}")
+            lines.append(f"      {item.explanation.for_lang(lang)}")
             if item.caveat:
-                lines.append(f"      ⚠ {_t(item.caveat, lang)}")
+                lines.append(f"      ⚠ {item.caveat.for_lang(lang)}")
         lines.append("")
 
     if report.failures:

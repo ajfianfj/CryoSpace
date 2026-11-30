@@ -91,7 +91,7 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def _games_gained(free: int, reclaim: int, average: int) -> int:
+def games_gained(free: int, reclaim: int, average: int) -> int:
     return max(0, (free + reclaim) // average - free // average)
 
 
@@ -109,8 +109,8 @@ def estimate_capacity(drive: DriveSummary, items: Iterable[ScanItem]) -> Capacit
         average_is_fallback=fallback,
         reclaim_default_bytes=reclaim_default,
         reclaim_all_bytes=reclaim_all,
-        more_games_default=_games_gained(drive.free_bytes, reclaim_default, average),
-        more_games_all=_games_gained(drive.free_bytes, reclaim_all, average),
+        more_games_default=games_gained(drive.free_bytes, reclaim_default, average),
+        more_games_all=games_gained(drive.free_bytes, reclaim_all, average),
     )
 
 
