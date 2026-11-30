@@ -33,7 +33,7 @@ Default selection frees 19.8 G → room for 1 more big game
 | 1 | Read-only scanner + "how many more games" | ✅ done |
 | 2 | Run the checklist (delete / system cleanup, with undo where possible) | ✅ done |
 | 3 | Steam integration: cloud-save check, "make room for this game" | ✅ done |
-| 4 | Transparent compression for games and software, full-disk protection | planned |
+| 4 | Transparent compression for games and software, full-disk protection | ✅ done |
 | 5 | GUI, packaged `.exe` | planned |
 
 ## Why compression is safe here — real measurements
@@ -59,6 +59,23 @@ Honest caveat: most modern AAA games already compress their own assets (median s
 - Converts freed space into "N more games".
 - (Planned) picks the compression algorithm per machine by measuring load speed, and protects against a full disk.
 
+## Compression and full-disk protection
+
+- **Programs**: "faster" mode uses XPRESS16K; "smaller" uses LZX unless that would make the
+  whole program take more than one extra second to read.
+- **Games**: each game is benchmarked on *this* machine. A sample of its files is copied, each
+  algorithm is tried on the copy, and 8-thread unbuffered reads are timed. CryoSpace picks the
+  algorithm that saves most while loading at most 5% slower ("faster") or 10% ("smaller").
+  Games predicted to save under 3% are skipped. After compressing, the game is re-timed and
+  reverted automatically if it got slower.
+- Never touched: Windows itself, drivers, anti-cheat, security software, browsers and chat apps
+  that update constantly, running programs, games Steam is updating.
+- **Full-disk protection**: a 1 GB emergency space that can't be switched off; a user-level
+  daily check (hourly while space is low) that re-compresses updated programs and compresses
+  the least-used ones in your own folders, and notifies you for the rest. It never deletes
+  anything. When the disk is completely full, `cryospace emergency` frees space step by step.
+- Everything is reversible: `cryospace decompress --all`.
+
 ## Usage
 
 Requires Windows 10/11 and Python 3.11+.
@@ -73,6 +90,12 @@ cryospace clean --defaults --dry-run   # show what the pre-ticked items would do
 cryospace clean --items pip-cache,hiberfil-reduced
 cryospace undo                 # revert hibernation / CompactOS changes
 cryospace make-room https://store.steampowered.com/app/2358720/   # or an app id, or 130G
+cryospace compress --software          # or --game 2358720, or --games
+cryospace decompress --all
+cryospace status                       # what's compressed, rebound margin, protection
+cryospace settings --mode smaller      # --override game:70=never, --rebound-margin off
+cryospace protect on                   # daily full-disk check
+cryospace emergency                    # the disk is full
 ```
 
 Double-clicking `CryoSpace.exe` scans C:, then shows a numbered checklist: type numbers to tick, Enter to clean. One UAC prompt covers every item that needs admin.

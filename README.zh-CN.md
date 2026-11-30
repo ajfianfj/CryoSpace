@@ -28,7 +28,7 @@ C 盘 · 总容量 214.5 G，剩余 47.0 G
 | 1 | 只读扫描 + "还能装几款" | ✅ 完成 |
 | 2 | 执行清单（清理与系统项，能撤销的提供撤销） | ✅ 完成 |
 | 3 | Steam 集成：云存档检查、"装新游戏帮我腾地方" | ✅ 完成 |
-| 4 | 游戏与软件的透明压缩、防满盘 | 计划中 |
+| 4 | 游戏与软件的透明压缩、防满盘 | ✅ 完成 |
 | 5 | 图形界面、打包好的 exe | 计划中 |
 
 ## 实测：为什么压缩反而更快
@@ -54,6 +54,16 @@ CryoSpace 使用 Windows 自带的透明压缩（WOF，和 `compact.exe` 是同�
 - 把腾出的空间换算成"还能再装几款"。
 - （计划中）按这台电脑实测加载速度自动选压缩算法，并防止硬盘被写满。
 
+## 压缩与防满盘
+
+- **软件**：选"更快"用 XPRESS16K；选"更小"用 LZX，但如果读完整个软件会多花 1 秒以上就改用 XPRESS16K。
+- **游戏**：在你这台电脑上逐款测速。复制一部分文件，在副本上分别试各种算法，用 8 线程不经缓存读取计时；
+  在加载最多慢 5%（更快）或 10%（更小）的前提下选最省空间的一种。预计省不到 3% 的游戏直接跳过；压缩后再测一次，变慢就自动还原。
+- 绝不碰：Windows 本身、驱动、反作弊、杀毒软件、经常自动更新的浏览器和聊天软件、正在运行的程序、Steam 正在更新的游戏。
+- **防满盘**：1G 救急空间（不能关闭）；用户级的每日检查（空间紧张时每小时一次），会补压更新后变大的软件、
+  压缩你自己文件夹里最久没用的软件，其余情况只发通知，从不删除任何东西。磁盘完全满了时用 `cryospace emergency` 一步步释放。
+- 一切都能撤销：`cryospace decompress --all`。
+
 ## 使用
 
 需要 Windows 10/11 和 Python 3.11+。
@@ -68,6 +78,12 @@ cryospace clean --defaults --dry-run   # 演练：看默认勾选的项目会做
 cryospace clean --items pip-cache,hiberfil-reduced
 cryospace undo                 # 撤销缩小休眠文件 / 压缩系统文件
 cryospace make-room https://store.steampowered.com/app/2358720/   # 也可以填游戏编号或 130G
+cryospace compress --software          # 或 --game 2358720、--games
+cryospace decompress --all             # 全部解压
+cryospace status                       # 压缩了什么、反弹余量、保护状态
+cryospace settings --mode smaller      # 也可 --override game:70=never、--rebound-margin off
+cryospace protect on                   # 开启每天检查
+cryospace emergency                    # 磁盘满了时紧急释放空间
 ```
 
 双击 `CryoSpace.exe` 会扫描 C 盘并显示带编号的清单：输入编号勾选，回车开始清理。需要管理员权限的项目只弹一次授权窗口。
