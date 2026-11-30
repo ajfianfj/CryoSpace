@@ -1,0 +1,12 @@
+{
+ "2358720": {
+  "success": true,
+  "data": {
+   "name": "黑神话：悟空",
+   "pc_requirements": {
+    "minimum": "<strong>最低配置:</strong><br><ul class=\"bb_ul\"><li>需要 64 位处理器和操作系统<br></li><li><strong>操作系统:</strong> Windows 10 64-bit<br></li><li><strong>处理器:</strong> Intel Core i5-8400 / AMD Ryzen 5 1600<br></li><li><strong>内存:</strong> 16 GB RAM<br></li><li><strong>显卡:</strong> NVIDIA GeForce GTX 1060 6GB / AMD Radeon RX 580 8GB<br></li><li><strong>DirectX 版本:</strong> 11<br></li><li><strong>存储空间:</strong> 需要 130 GB 可用空间<br></li><li><strong>声卡:</strong> 兼容 Windows 的音频设备<br></li><li><strong>附注事项:</strong> 支持机械硬盘（HDD），推荐使用固态硬盘（SSD）。以上配置均在启用DLSS/FSR/Xess技术的情况下进行测试。</li></ul>",
+    "recommended": "<strong>推荐配置:</strong><br><ul class=\"bb_ul\"><li>需要 64 位处理器和操作系统<br></li><li><strong>操作系统:</strong> Windows 10 64-bit<br></li><li><strong>处理器:</strong> Intel Core i7-9700 / AMD Ryzen 5 5500<br></li><li><strong>内存:</strong> 16 GB RAM<br></li><li><strong>显卡:</strong> NVIDIA GeForce RTX 2060 / AMD Radeon RX 5700 XT / INTEL Arc A750<br></li><li><strong>DirectX 版本:</strong> 12<br></li><li><strong>存储空间:</strong> 需要 130 GB 可用空间<br></li><li><strong>声卡:</strong> 兼容 Windows 的音频设备<br></li><li><strong>附注事项:</strong> 需要使用固态硬盘（SSD）。以上配置均在启用DLSS/FSR/Xess技术的情况下进行测试。</li></ul>"
+   }
+  }
+ }
+}
