@@ -136,3 +136,32 @@ def test_double_click_offers_emergency_when_almost_full(
     _answers(monkeypatch, "y", "")
     assert cli.main([]) == 0
     assert offered == [True]
+
+
+def test_double_click_option_3_compresses_after_y(
+    world: CleanWorld,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def fake_compress(args: Any, lang: str) -> int:
+        calls.append("software" if args.software else "games")
+        return 0
+
+    monkeypatch.setattr(cli, "cmd_compress", fake_compress)
+    monkeypatch.setattr(cli, "system_free", lambda: 50 * 10**9)
+    _answers(monkeypatch, "3", "y", "")
+    assert cli.main([]) == 0
+    assert calls == ["software", "games"]
+
+
+def test_double_click_option_3_needs_y(
+    world: CleanWorld,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "cmd_compress", _record(calls, "x", 0))
+    monkeypatch.setattr(cli, "system_free", lambda: 50 * 10**9)
+    _answers(monkeypatch, "3", "", "")
+    assert cli.main([]) == 0
+    assert calls == []

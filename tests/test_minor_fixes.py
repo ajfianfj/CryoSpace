@@ -152,7 +152,7 @@ def test_menu_asks_again_on_unknown_input(
     world: CleanWorld,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    prompts = _answers(monkeypatch, "3", "x", "q", "")
+    prompts = _answers(monkeypatch, "4", "x", "q", "")
     assert cli.main([]) == 0
     assert sum("请选择" in p or "Choose" in p for p in prompts) == 3
 

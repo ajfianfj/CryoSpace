@@ -879,6 +879,25 @@ def make_room_flow(
     return run, report
 
 
+def compress_everything(lang: str) -> None:
+    """Double-click option 3: programs, then Steam games, after an explicit y."""
+    zh = lang == "zh"
+    print(
+        "将用 Windows 自带的透明压缩处理已安装的软件和 Steam 游戏：文件内容不变，打开方式不变，"
+        "游戏会先在这台电脑上测速，保证加载不会明显变慢；随时可以用 decompress 撤销。"
+        if zh
+        else "Programs and Steam games will be compressed with Windows' built-in transparent "
+        "compression: content unchanged, games benchmarked first so loading stays fast; "
+        "undo any time with decompress."
+    )
+    answer = input("输入 y 开始，其他任意键取消：" if zh else "Type y to start: ")
+    if answer.strip().lower() not in ("y", "yes"):
+        return
+    base = {"mode": None, "dry_run": False, "lang": lang}
+    cmd_compress(argparse.Namespace(software=True, game=None, games=False, **base), lang)
+    cmd_compress(argparse.Namespace(software=False, game=None, games=True, **base), lang)
+
+
 def double_click() -> int:
     """No arguments (e.g. the .exe was double-clicked): scan the system drive, save the
     report next to the program, offer the two flows, and keep the window open."""
@@ -913,17 +932,18 @@ def double_click() -> int:
         while True:
             choice = (
                 input(
-                    "请选择：1 = 一键瘦身（回车），2 = 装新游戏，帮我腾地方，q = 退出："
+                    "请选择：1 = 一键瘦身（回车），2 = 装新游戏，帮我腾地方，"
+                    "3 = 压缩软件和游戏，q = 退出："
                     if zh
                     else "Choose: 1 = free up space (Enter), 2 = make room for a new game, "
-                    "q = quit: "
+                    "3 = compress programs and games, q = quit: "
                 )
                 .strip()
                 .lower()
             )
-            if choice in ("", "1", "2", "q"):
+            if choice in ("", "1", "2", "3", "q"):
                 break
-            print("请输入 1、2 或 q。" if zh else "Please type 1, 2 or q.")
+            print("请输入 1、2、3 或 q。" if zh else "Please type 1, 2, 3 or q.")
         run: RunResult | None = None
         result_report = report
         if choice in ("", "1"):
@@ -937,6 +957,8 @@ def double_click() -> int:
                             run, _titles(report), report.capacity.average_game_bytes, lang
                         )
                     )
+        elif choice == "3":
+            compress_everything(lang)
         elif choice == "2":
             outcome = make_room_flow(None, None, lang)
             if outcome is not None:
