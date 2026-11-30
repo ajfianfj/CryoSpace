@@ -242,9 +242,10 @@ class Shell(QObject):
         QMessageBox.warning(self.window, "CryoSpace", tr(strings.FAILED, self.lang) + message)
 
 
-def build(lang: str) -> MainWindow:
+def build(lang: str, onboard: bool = True) -> MainWindow:
     shell = Shell(lang)
     shell.setParent(shell.window)  # the controller lives as long as the window
-    shell.maybe_onboard()
+    if onboard:
+        shell.maybe_onboard()
     shell.start()
     return shell.window

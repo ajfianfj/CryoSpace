@@ -12,10 +12,10 @@ from collections.abc import Sequence
 HIDDEN_COMMANDS = ("_guard", "_execute-plan", "_run-undo")
 
 
-def build_window(lang: str):  # type: ignore[no-untyped-def]  # returns MainWindow
+def build_window(lang: str, onboard: bool = True):  # type: ignore[no-untyped-def]
     from cryospace.gui.shell import build
 
-    return build(lang)
+    return build(lang, onboard)
 
 
 def run(argv: Sequence[str]) -> int:
@@ -38,9 +38,10 @@ def run(argv: Sequence[str]) -> int:
     font.setPointSizeF(theme.BODY_PT)
     app.setFont(font)
     app.setStyleSheet(theme.stylesheet(theme.is_dark()))
-    window = build_window(_language())
+    smoke = "--smoke-test" in args
+    window = build_window(_language(), not smoke)
     window.show()
-    if "--smoke-test" in args:
+    if smoke:
         QTimer.singleShot(200, window.close)
         QTimer.singleShot(250, app.quit)
     return int(app.exec())

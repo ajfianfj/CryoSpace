@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import traceback
 from collections.abc import Callable
 from typing import Any
@@ -27,12 +28,21 @@ class Worker(QRunnable):
 
     def run(self) -> None:
         try:
-            result = self.job(self.signals.progress.emit)
+            result = self.job(self._progress)
         except BaseException as exc:  # report everything, including KeyboardInterrupt
             detail = "".join(traceback.format_exception_only(type(exc), exc)).strip()
-            self.signals.failed.emit(detail)
+            self._emit(self.signals.failed, detail)
             return
-        self.signals.done.emit(result)
+        self._emit(self.signals.done, result)
+
+    def _progress(self, message: str) -> None:
+        self._emit(self.signals.progress, message)
+
+    @staticmethod
+    def _emit(signal: Any, value: Any) -> None:
+        # The window may have closed while the job ran; then nobody is listening.
+        with contextlib.suppress(RuntimeError):
+            signal.emit(value)
 
     def start(self) -> None:
         _running.add(self)

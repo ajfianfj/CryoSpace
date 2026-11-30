@@ -1,21 +1,40 @@
-﻿# Builds release\CryoSpace-<version>\ with CryoSpace.exe and the tester guide, then zips it.
-# Run from the repo root:  powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+﻿# Builds release\CryoSpace-<version>\ with:
+#   CryoSpace.exe      - the desktop app (windowed; also runs the hidden background commands)
+#   cryospace-cli.exe  - the command line
+#   测试说明.txt        - the tester guide
+# then zips the folder. Run from the repo root:
+#   powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 $py = Join-Path $root ".venv\Scripts\python.exe"
 $version = & $py -c "import cryospace; print(cryospace.__version__)"
-& $py -m pytest -q
+$env:QT_QPA_PLATFORM = "offscreen"
+& $py -m pytest -q -p no:cacheprovider
 if ($LASTEXITCODE -ne 0) { throw "tests failed" }
-& $py -m PyInstaller --noconfirm --onefile --console --name CryoSpace `
-    --add-data "$root/src/cryospace/data/*.json;cryospace/data" `
+Remove-Item Env:\QT_QPA_PLATFORM
+
+$data = "$root/src/cryospace/data/*.json;cryospace/data"
+# Desktop app: one folder (starts fast; PySide6 is large).
+& $py -m PyInstaller --noconfirm --windowed --onedir --name CryoSpace `
+    --add-data $data `
+    --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets `
+    --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml `
+    --exclude-module PySide6.QtMultimedia --exclude-module PySide6.QtCharts `
+    --exclude-module PySide6.QtDataVisualization --exclude-module PySide6.QtPdf `
     --distpath build/dist --workpath build/work --specpath build `
+    packaging/gui_entry.py
+if ($LASTEXITCODE -ne 0) { throw "pyinstaller (gui) failed" }
+# Command line: one file, placed inside the app folder.
+& $py -m PyInstaller --noconfirm --onefile --console --name cryospace-cli `
+    --add-data $data --exclude-module PySide6 `
+    --distpath build/dist/CryoSpace --workpath build/work-cli --specpath build `
     packaging/entry.py
-if ($LASTEXITCODE -ne 0) { throw "pyinstaller failed" }
+if ($LASTEXITCODE -ne 0) { throw "pyinstaller (cli) failed" }
+
 $out = Join-Path $root "release\CryoSpace-$version"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
-New-Item -ItemType Directory $out | Out-Null
-Copy-Item build\dist\CryoSpace.exe $out
+Copy-Item build\dist\CryoSpace $out -Recurse
 Copy-Item packaging\测试说明.txt $out
 $zip = "$out.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }

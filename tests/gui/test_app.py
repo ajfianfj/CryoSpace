@@ -61,7 +61,7 @@ def test_worker_reports_done_and_failed(qtbot: QtBot) -> None:
 
 
 def test_smoke_test_flag_starts_and_quits(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(app, "build_window", lambda lang: MainWindow(lang=lang))
+    monkeypatch.setattr(app, "build_window", lambda lang, onboard=True: MainWindow(lang=lang))
     assert app.run(["--smoke-test"]) == 0
 
 
@@ -75,7 +75,18 @@ def test_hidden_commands_never_build_a_window(monkeypatch: pytest.MonkeyPatch) -
         return 7
 
     monkeypatch.setattr(cli, "main", fake_main)
-    monkeypatch.setattr(app, "build_window", lambda lang: pytest.fail("window built"))
+    monkeypatch.setattr(app, "build_window", lambda lang, onboard=True: pytest.fail("window built"))
     assert app.run(["_guard"]) == 7
     assert app.run(["_execute-plan", "a", "b", "c"]) == 7
     assert calls == [["_guard"], ["_execute-plan", "a", "b", "c"]]
+
+
+def test_worker_survives_window_closing_first() -> None:
+    import shiboken6
+
+    w = Worker(lambda report: 1)
+    shiboken6.delete(w.signals)  # the window (and its signal receivers) went away
+    w.run()  # must not raise
+    w2 = Worker(lambda report: (_ for _ in ()).throw(RuntimeError("x")))
+    shiboken6.delete(w2.signals)
+    w2.run()

@@ -26,7 +26,13 @@ def schtasks() -> str:
 def guard_command() -> str:
     """The command line the task runs."""
     if getattr(sys, "frozen", False):
-        return subprocess.list2cmdline([sys.executable, "_guard"])
+        # Prefer the windowed CryoSpace.exe next to us: the daily check then never flashes
+        # a console window.
+        from pathlib import Path
+
+        gui = Path(sys.executable).with_name("CryoSpace.exe")
+        exe = str(gui) if gui.is_file() else sys.executable
+        return subprocess.list2cmdline([exe, "_guard"])
     return subprocess.list2cmdline([sys.executable, "-m", "cryospace", "_guard"])
 
 
