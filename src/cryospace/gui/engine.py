@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import os
 import shutil
 from collections.abc import Callable
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cryospace import steam
+from cryospace.clean.actions import ActionResult, Outcome
 from cryospace.clean.executor import RunResult
 from cryospace.compress.software import TargetResult
 from cryospace.compress.state import State
@@ -23,6 +25,11 @@ if TYPE_CHECKING:
     from cryospace.gui.pages.settings import ProtectionServices
 
 EmergencyStep = Callable[[Callable[[str], None]], str]
+
+
+BACKUP_FAILED = Text(
+    "存档备份失败，这款游戏这次没有卸载", "the save backup failed, so it was not uninstalled"
+)
 
 
 def _clean(
@@ -39,11 +46,20 @@ def _clean(
     from cryospace.clean.plan import build_plan
 
     failed = cli._backup(report, ctx, backups, "zh")
+    skipped = [
+        ActionResult(item_id, Outcome.SKIPPED, None, BACKUP_FAILED)
+        for item_id in selected
+        if item_id in failed
+    ]
     remaining = [i for i in selected if i not in failed]
+    if not remaining:
+        free = {report.drive.drive: report.drive.free_bytes}
+        return RunResult(report.drive.drive, skipped, free, free, False)
     plan = build_plan(report, remaining, ctx.steam_root, cli._profile())
     env = cli.env_for_plan(plan, ctx.is_elevated)
     env.wait_user = wait_user
     run = executor.run_plan(plan, env, cli.launcher)
+    run = dataclasses.replace(run, results=[*run.results, *skipped])
     with contextlib.suppress(OSError):
         history.record(run.results, cli._titles(report), cli.history_path())
     return run

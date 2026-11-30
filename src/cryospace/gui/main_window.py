@@ -24,8 +24,11 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.lang = lang
         self.setWindowTitle(f"CryoSpace {__version__}")
-        self.resize(900, 680)
         self.setMinimumSize(720, 560)
+        available = self.screen().availableGeometry()
+        # The title bar is not part of the height: leave room for it so the bottom row of
+        # buttons never ends up under the taskbar (e.g. 1920x1080 laptops at 150%).
+        self.resize(min(900, available.width()), min(680, available.height() - 48))
         self._pages: dict[str, QWidget] = {}
         self._history: list[str] = []
 
@@ -89,12 +92,21 @@ class MainWindow(QMainWindow):
                 return name
         return None
 
+    def tell(self, message: str) -> None:
+        QMessageBox.information(self, "CryoSpace", message)
+
+    def ask_close(self) -> bool:
+        answer = QMessageBox.question(self, "CryoSpace", tr(strings.CLOSE_WHILE_BUSY, self.lang))
+        return answer == QMessageBox.StandardButton.Yes
+
     def closeEvent(self, event: QCloseEvent) -> None:
-        if worker.busy():
-            answer = QMessageBox.question(
-                self, "CryoSpace", tr(strings.CLOSE_WHILE_BUSY, self.lang)
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                event.ignore()
-                return
+        if worker.exclusive_running():
+            # A clean or compression must finish: stopping halfway could leave a change
+            # without its undo record.
+            self.tell(tr(strings.CLOSE_REFUSED, self.lang))
+            event.ignore()
+            return
+        if worker.busy() and not self.ask_close():
+            event.ignore()
+            return
         event.accept()

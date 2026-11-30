@@ -13,6 +13,7 @@ from typing import Any
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
+from cryospace.gui import worker
 from cryospace.gui.worker import run_in_background
 from cryospace.model import Text
 
@@ -58,6 +59,8 @@ class EmergencyPage(QWidget):
         layout.addWidget(self.run_all_button)
 
     def run_all(self) -> None:
+        if not worker.begin_exclusive():
+            return
         self.run_all_button.setEnabled(False)
 
         def job(progress: Any) -> list[str]:
@@ -69,6 +72,7 @@ class EmergencyPage(QWidget):
         run_in_background(job, self._done, self._failed, self.log.appendPlainText)
 
     def _done(self, lines: list[str]) -> None:
+        worker.end_exclusive()
         self.run_all_button.setEnabled(True)
         for line in lines:
             if line:
@@ -76,5 +80,6 @@ class EmergencyPage(QWidget):
         self.finished.emit()
 
     def _failed(self, message: str) -> None:
+        worker.end_exclusive()
         self.run_all_button.setEnabled(True)
         self.log.appendPlainText(message)

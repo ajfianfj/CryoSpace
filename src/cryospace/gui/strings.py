@@ -14,6 +14,11 @@ CLOSE_WHILE_BUSY = Text(
     "还有任务在进行，现在关闭可能让它停在一半。确定要关闭吗？",
     "A task is still running; closing now may stop it halfway. Close anyway?",
 )
+CLOSE_REFUSED = Text(
+    "正在清理或压缩，完成后才能关闭，以免改动停在一半。",
+    "Cleaning or compressing is in progress; please wait until it finishes.",
+)
+BUSY = Text("另一个任务正在进行，请等它完成。", "Another task is running; please wait.")
 SCANNING = Text("正在扫描……", "Scanning…")
 WORKING = Text("正在处理，请稍候……", "Working, please wait…")
 FAILED = Text("出错了：", "Something went wrong: ")
@@ -70,6 +75,7 @@ RECOMMENDED = Text(
 # Confirm
 CONFIRM_TITLE = Text("确认清理", "Confirm")
 ABOUT_TO = Text("将要清理：", "About to clean:")
+PERMANENT_LIST = Text("以下项目永久无法撤销：", "These cannot be undone:")
 PERMANENT_ACK = Text("我了解这些操作无法撤销", "I understand these can't be undone")
 SAVES_ACK = Text("我了解《{game}》的存档可能丢失", "I understand {game}'s saves may be lost")
 BACKUP = Text("先把存档复制到 文档\\CryoSpace 存档备份", "Copy the saves to Documents first")

@@ -30,11 +30,12 @@ LIGHT = {
     "bar_cleanable": "#F59E0B",
     "bar_free": "#E2E8F0",
     "focus": "#2563EB",
+    "disabled_text": "#475569",
 }
 
 DARK = {
-    "primary": "#3B82F6",
-    "primary_hover": "#60A5FA",
+    "primary": "#2563EB",  # white on it: 5.2:1
+    "primary_hover": "#1D4ED8",
     "on_primary": "#FFFFFF",
     "background": "#0F172A",
     "card": "#1E293B",
@@ -52,6 +53,7 @@ DARK = {
     "bar_cleanable": "#F59E0B",
     "bar_free": "#334155",
     "focus": "#60A5FA",
+    "disabled_text": "#CBD5E1",
 }
 
 
@@ -93,15 +95,21 @@ QPushButton {{
 }}
 QPushButton:hover {{ border-color: {c["primary"]}; }}
 QPushButton:focus {{ outline: none; border: 2px solid {c["focus"]}; }}
-QPushButton:disabled {{ color: {c["muted_text"]}; }}
+QPushButton:disabled {{ color: {c["disabled_text"]}; }}
 QPushButton#primary {{
     background: {c["primary"]}; color: {c["on_primary"]}; border: none; font-weight: 600;
 }}
 QPushButton#primary:hover {{ background: {c["primary_hover"]}; }}
 QPushButton#primary:focus {{ border: 2px solid {c["focus"]}; }}
-QPushButton#primary:disabled {{ background: {c["border"]}; color: {c["muted_text"]}; }}
+QPushButton#primary:disabled {{ background: {c["border"]}; color: {c["disabled_text"]}; }}
 QPushButton#danger {{ color: {c["danger"]}; }}
 QCheckBox {{ spacing: 8px; }}
+QCheckBox#badge {{ color: {c["warning"]}; font-weight: 600; }}
+QPlainTextEdit, QAbstractItemView {{
+    background: {c["card"]}; color: {c["text"]}; border: 1px solid {c["border"]};
+    border-radius: 6px; selection-background-color: {c["primary"]};
+}}
+QRadioButton {{ spacing: 8px; }}
 QCheckBox:disabled {{ color: {c["muted_text"]}; }}
 QCheckBox:focus {{ outline: 1px dotted {c["focus"]}; }}
 QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {{
@@ -120,6 +128,7 @@ QScrollBar::handle:vertical:hover {{ background: {c["muted_text"]}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
 QTabWidget::pane {{ border: 1px solid {c["border"]}; border-radius: 8px; }}
-QTabBar::tab {{ padding: 8px 14px; }}
-QTabBar::tab:selected {{ color: {c["primary"]}; font-weight: 600; }}
+QTabBar::tab {{ padding: 8px 14px; background: {c["muted"]}; color: {c["text"]};
+    border: 1px solid {c["border"]}; border-bottom: none; }}
+QTabBar::tab:selected {{ background: {c["card"]}; color: {c["focus"]}; font-weight: 600; }}
 """

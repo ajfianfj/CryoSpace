@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -10,7 +11,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from cryospace.clean.executor import RunResult
 from cryospace.display import gb
-from cryospace.gui import strings
+from cryospace.gui import strings, worker
 from cryospace.gui.dialogs.confirm import ConfirmDialog
 from cryospace.gui.dialogs.make_room import MakeRoomDialog
 from cryospace.gui.dialogs.onboarding import OnboardingDialog
@@ -73,6 +74,7 @@ class Shell(QObject):
         self.show_info: Callable[[str], None] = self._show_info
         self.make_room_factory: Callable[..., Any] = MakeRoomDialog
         self.compress_services: CompressServices | None = None
+        self._checklist_after_scan = False
         self.protection_services: ProtectionServices | None = None
         self.emergency_steps: list[EmergencyStep] | None = None
         self.onboarding_factory: Callable[..., Any] = OnboardingDialog
@@ -118,6 +120,9 @@ class Shell(QObject):
         self.ctx, self.report, drives, system_free = value
         self.home.set_busy(False)
         self.home.show_report(self.report, drives, system_free)
+        if self._checklist_after_scan:
+            self._checklist_after_scan = False
+            self.open_checklist(preselect=[], title=strings.EMERGENCY_BUTTON)
 
     def _scan_failed(self, message: str) -> None:
         self.home.set_busy(False)
@@ -166,8 +171,9 @@ class Shell(QObject):
         """Step 4: still short, so the user decides on system items and idle games."""
         from cryospace.guard.emergency import CREATE_ONLY_ABOVE
 
-        if self.engine.system_free() < CREATE_ONLY_ABOVE and self.report is not None:
-            self.open_checklist(preselect=[], title=strings.EMERGENCY_BUTTON)
+        if self.engine.system_free() < CREATE_ONLY_ABOVE:
+            self._checklist_after_scan = True
+            self.scan(os.environ.get("SYSTEMDRIVE", "C:")[:1].upper())
 
     def open_compress(self) -> None:
         services = self.compress_services or real_compress_services()
@@ -204,32 +210,44 @@ class Shell(QObject):
     def start_clean(self, selected: list[str]) -> None:
         if self.report is None or self.ctx is None or not selected:
             return
-        report, ctx = self.report, self.ctx
+        if worker.exclusive_running():
+            self.show_info(tr(strings.BUSY, self.lang))
+            return
+        report, ctx = self.report, self.ctx  # this run keeps its own report
         by_id = {i.id: i for i in report.items}
         items = [by_id[i] for i in selected if i in by_id]
         dialog = self.confirm_factory(items, self.engine.cloud_statuses(report, ctx), self.lang)
         if dialog.exec() != 1:  # QDialog.Accepted
             return
         backups = dialog.backups()
+        if not worker.begin_exclusive():
+            self.show_info(tr(strings.BUSY, self.lang))
+            return
         self.checklist.run_button.setEnabled(False)
+        self.home.set_busy(True, tr(strings.WORKING, self.lang))
         self.checklist.summary.setText(tr(strings.WORKING, self.lang))
 
         def job(progress: Any) -> RunResult:
             return self.engine.clean(report, ctx, selected, backups, self.bridge.wait)
 
-        run_in_background(job, self._cleaned, self._clean_failed)
+        run_in_background(
+            job,
+            lambda run: self._cleaned(run, report),
+            lambda message: self._clean_failed(message, report),
+        )
 
-    def _cleaned(self, run: RunResult) -> None:
-        assert self.report is not None
-        titles = {i.id: i.title for i in self.report.items}
-        self.result.show_result(run, titles, self.report.capacity.average_game_bytes)
+    def _cleaned(self, run: RunResult, report: ScanReport) -> None:
+        worker.end_exclusive()
+        self.home.set_busy(False)
+        titles = {i.id: i.title for i in report.items}
+        self.result.show_result(run, titles, report.capacity.average_game_bytes)
         self.window.navigate("result", tr(strings.RESULT_TITLE, self.lang))
 
-    def _clean_failed(self, message: str) -> None:
-        self.checklist.run_button.setEnabled(True)
+    def _clean_failed(self, message: str, report: ScanReport) -> None:
+        worker.end_exclusive()
+        self.home.set_busy(False)
         self.show_error(message)
-        if self.report is not None:
-            self.checklist.load(self.report)
+        self.checklist.load(report)
 
     def back_home(self) -> None:
         self.window.home()
@@ -247,5 +265,9 @@ def build(lang: str, onboard: bool = True) -> MainWindow:
     shell.setParent(shell.window)  # the controller lives as long as the window
     if onboard:
         shell.maybe_onboard()
+    # spec 6B: the 1 GB emergency space is always on (created only when there is room).
+    from cryospace.guard import emergency
+
+    emergency.ensure_emergency_file(free=shell.engine.system_free())
     shell.start()
     return shell.window

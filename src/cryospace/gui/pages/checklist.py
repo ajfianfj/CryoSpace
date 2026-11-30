@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from cryospace import checklist
 from cryospace.display import CATEGORY_NAMES, size_text
-from cryospace.gui import strings
+from cryospace.gui import strings, worker
 from cryospace.gui.strings import tr
 from cryospace.model import Category, ScanItem
 from cryospace.scanner import ScanReport
@@ -171,7 +171,7 @@ class ChecklistPage(QWidget):
             self.report, self.rows, set(self.ticked()), self.lang, self.need_bytes
         )
         self.summary.setText(text)
-        self.run_button.setEnabled(bool(self.ticked()))
+        self.run_button.setEnabled(bool(self.ticked()) and not worker.exclusive_running())
 
     def visible_text(self) -> str:
         return (

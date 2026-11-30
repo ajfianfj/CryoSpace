@@ -16,19 +16,19 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
-from PySide6.QtGui import QFont  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QApplication
 
-from cryospace import steam  # noqa: E402
-from cryospace.clean.actions import ActionResult, Outcome  # noqa: E402
-from cryospace.clean.executor import RunResult  # noqa: E402
-from cryospace.compress.state import Entry, State  # noqa: E402
-from cryospace.gui import theme  # noqa: E402
-from cryospace.gui.engine import Engine  # noqa: E402
-from cryospace.gui.pages.compress import CompressServices  # noqa: E402
-from cryospace.gui.shell import Shell  # noqa: E402
-from cryospace.model import Category, CommandResult, ScanContext, ScanItem, Status, Text  # noqa: E402
-from cryospace.scanner import DriveSummary, Scanner, ScanReport  # noqa: E402
+from cryospace import steam
+from cryospace.clean.actions import ActionResult, Outcome
+from cryospace.clean.executor import RunResult
+from cryospace.compress.state import Entry, State
+from cryospace.gui import theme
+from cryospace.gui.engine import Engine
+from cryospace.gui.pages.compress import CompressServices
+from cryospace.gui.shell import Shell
+from cryospace.model import Category, CommandResult, ScanContext, ScanItem, Status, Text
+from cryospace.scanner import DriveSummary, Scanner, ScanReport
 
 GB = 1_000_000_000
 OUT = Path(__file__).resolve().parent.parent / "docs" / "images"
@@ -53,55 +53,131 @@ def _item(
     caveat: tuple[str, str] | None = None,
 ) -> ScanItem:
     return ScanItem(
-        item_id, category, Text(*title), Text(*explanation), size, status, checked, permanent,
-        "C", Text(*caveat) if caveat else None,
+        item_id,
+        category,
+        Text(*title),
+        Text(*explanation),
+        size,
+        status,
+        checked,
+        permanent,
+        "C",
+        Text(*caveat) if caveat else None,
     )
 
 
 def example_report() -> tuple[ScanContext, ScanReport]:
     items = [
-        _item("user-temp", Category.SAFE_DELETE, ("用户临时文件", "Your temporary files"),
-              ("程序运行时留下的临时文件，只算一天以上没动过的。",
-               "Leftovers programs write while running; only files untouched for a day."),
-              6_400_000_000, True),
-        _item("wu-download", Category.SAFE_DELETE, ("已安装更新的下载包", "Downloaded updates"),
-              ("Windows 更新装好后留下的安装包，需要时会重新下载。",
-               "Update packages kept after installing; downloaded again if needed."),
-              2_100_000_000, True),
-        _item("installer-leftovers", Category.SAFE_DELETE, ("安装程序残留", "Installer leftovers"),
-              ("软件装好后没清掉的安装文件。", "Setup files installers didn't clean up."),
-              1_300_000_000, True),
-        _item("shader-nvidia", Category.SHADER_CACHE, ("NVIDIA 着色器缓存", "NVIDIA shader cache"),
-              ("显卡为游戏预先编译好的画面程序，会自动重新生成。",
-               "Graphics programs your GPU compiled for games; rebuilt automatically."),
-              2_800_000_000, False,
-              caveat=("清理后游戏首次启动会卡顿。", "Games stutter on their first launch.")),
-        _item("hiberfil-reduced", Category.SYSTEM, ("缩小休眠文件", "Shrink the hibernation file"),
-              ("改成精简模式后快速启动仍然可用。", "Fast startup keeps working."),
-              3_200_000_000, False, status=Status.ESTIMATED),
-        _item("restore-points", Category.SYSTEM, ("系统还原点", "System restore points"),
-              ("保留最新的一个，删除更早的。", "Keeps the newest one, deletes older ones."),
-              11_500_000_000, False, permanent=True),
-        _item("windows-old", Category.SYSTEM, ("旧版 Windows（Windows.old）",
-                                               "Previous Windows (Windows.old)"),
-              ("升级时留下的旧系统备份，删掉后不能退回旧版本。",
-               "Your old Windows kept after an upgrade; no rollback afterwards."),
-              18_900_000_000, False, permanent=True),
-        _item("compress-software", Category.COMPRESSION, ("压缩已安装的软件",
-                                                          "Compress installed software"),
-              ("透明压缩，打开方式不变，大多数软件反而更快。",
-               "Transparent compression; most programs open faster."),
-              9_600_000_000, True, status=Status.ESTIMATED),
-        _item("uninstall-1", Category.UNINSTALL, ("Starfall Odyssey", "Starfall Odyssey"),
-              ("已经 142 天没玩了。", "Not played for 142 days."), 78_000_000_000, False,
-              permanent=True,
-              caveat=("云存档已同步（12 个文件）；重新下载约 104 分钟（按 100 Mbps 估算）。",
-                      "Cloud saves synced (12 files); re-download about 104 min at 100 Mbps.")),
-        _item("uninstall-2", Category.UNINSTALL, ("Iron Valley Racing", "Iron Valley Racing"),
-              ("已经 61 天没玩了。", "Not played for 61 days."), 34_000_000_000, False,
-              permanent=True,
-              caveat=("没有云存档，卸载前请确认存档；重新下载约 45 分钟。",
-                      "No cloud saves - check your saves first; re-download about 45 min.")),
+        _item(
+            "user-temp",
+            Category.SAFE_DELETE,
+            ("用户临时文件", "Your temporary files"),
+            (
+                "程序运行时留下的临时文件，只算一天以上没动过的。",
+                "Leftovers programs write while running; only files untouched for a day.",
+            ),
+            6_400_000_000,
+            True,
+        ),
+        _item(
+            "wu-download",
+            Category.SAFE_DELETE,
+            ("已安装更新的下载包", "Downloaded updates"),
+            (
+                "Windows 更新装好后留下的安装包，需要时会重新下载。",
+                "Update packages kept after installing; downloaded again if needed.",
+            ),
+            2_100_000_000,
+            True,
+        ),
+        _item(
+            "installer-leftovers",
+            Category.SAFE_DELETE,
+            ("安装程序残留", "Installer leftovers"),
+            ("软件装好后没清掉的安装文件。", "Setup files installers didn't clean up."),
+            1_300_000_000,
+            True,
+        ),
+        _item(
+            "shader-nvidia",
+            Category.SHADER_CACHE,
+            ("NVIDIA 着色器缓存", "NVIDIA shader cache"),
+            (
+                "显卡为游戏预先编译好的画面程序，会自动重新生成。",
+                "Graphics programs your GPU compiled for games; rebuilt automatically.",
+            ),
+            2_800_000_000,
+            False,
+            caveat=("清理后游戏首次启动会卡顿。", "Games stutter on their first launch."),
+        ),
+        _item(
+            "hiberfil-reduced",
+            Category.SYSTEM,
+            ("缩小休眠文件", "Shrink the hibernation file"),
+            ("改成精简模式后快速启动仍然可用。", "Fast startup keeps working."),
+            3_200_000_000,
+            False,
+            status=Status.ESTIMATED,
+        ),
+        _item(
+            "restore-points",
+            Category.SYSTEM,
+            ("系统还原点", "System restore points"),
+            ("保留最新的一个，删除更早的。", "Keeps the newest one, deletes older ones."),
+            11_500_000_000,
+            False,
+            permanent=True,
+        ),
+        _item(
+            "windows-old",
+            Category.SYSTEM,
+            ("旧版 Windows（Windows.old）", "Previous Windows (Windows.old)"),
+            (
+                "升级时留下的旧系统备份，删掉后不能退回旧版本。",
+                "Your old Windows kept after an upgrade; no rollback afterwards.",
+            ),
+            18_900_000_000,
+            False,
+            permanent=True,
+        ),
+        _item(
+            "compress-software",
+            Category.COMPRESSION,
+            ("压缩已安装的软件", "Compress installed software"),
+            (
+                "透明压缩，打开方式不变，大多数软件反而更快。",
+                "Transparent compression; most programs open faster.",
+            ),
+            9_600_000_000,
+            True,
+            status=Status.ESTIMATED,
+        ),
+        _item(
+            "uninstall-1",
+            Category.UNINSTALL,
+            ("Starfall Odyssey", "Starfall Odyssey"),
+            ("已经 142 天没玩了。", "Not played for 142 days."),
+            78_000_000_000,
+            False,
+            permanent=True,
+            caveat=(
+                "云存档已同步（12 个文件）；重新下载约 104 分钟（按 100 Mbps 估算）。",
+                "Cloud saves synced (12 files); re-download about 104 min at 100 Mbps.",
+            ),
+        ),
+        _item(
+            "uninstall-2",
+            Category.UNINSTALL,
+            ("Iron Valley Racing", "Iron Valley Racing"),
+            ("已经 61 天没玩了。", "Not played for 61 days."),
+            34_000_000_000,
+            False,
+            permanent=True,
+            caveat=(
+                "没有云存档，卸载前请确认存档；重新下载约 45 分钟。",
+                "No cloud saves - check your saves first; re-download about 45 min.",
+            ),
+        ),
     ]
     ctx = ScanContext("C", {"SYSTEMDRIVE": "C:"}, False, _NoRunner(), datetime.now(UTC))
     drive = DriveSummary("C", 238 * GB, 21 * GB, 112_000_000_000, 4)
@@ -136,16 +212,30 @@ def example_engine() -> Engine:
 def example_compress() -> CompressServices:
     state = State(Path(os.environ.get("TEMP", ".")) / "cryospace-screenshot-state.json")
     state.entries.clear()
-    state.record(Entry("soft:C:\\Program Files\\Office Suite", "C:\\Program Files\\Office Suite",
-                       "XPRESS16K", 4_700_000_000, 2_070_000_000, datetime.now(UTC)))
+    state.record(
+        Entry(
+            "soft:C:\\Program Files\\Office Suite",
+            "C:\\Program Files\\Office Suite",
+            "XPRESS16K",
+            4_700_000_000,
+            2_070_000_000,
+            datetime.now(UTC),
+        )
+    )
     return CompressServices(
-        programs=lambda: [Path("C:\\Program Files\\Office Suite"),
-                          Path("C:\\Program Files\\Photo Studio"),
-                          Path("C:\\Users\\you\\AppData\\Local\\Programs\\Code Editor")],
-        games=lambda: [steam.SteamGame(1, "Starfall Odyssey", Path("C:\\Games\\SO"),
-                                       Path("C:\\Games"), 78 * GB, None),
-                       steam.SteamGame(2, "Pixel Farm", Path("C:\\Games\\PF"),
-                                       Path("C:\\Games"), 2 * GB, None)],
+        programs=lambda: [
+            Path("C:\\Program Files\\Office Suite"),
+            Path("C:\\Program Files\\Photo Studio"),
+            Path("C:\\Users\\you\\AppData\\Local\\Programs\\Code Editor"),
+        ],
+        games=lambda: [
+            steam.SteamGame(
+                1, "Starfall Odyssey", Path("C:\\Games\\SO"), Path("C:\\Games"), 78 * GB, None
+            ),
+            steam.SteamGame(
+                2, "Pixel Farm", Path("C:\\Games\\PF"), Path("C:\\Games"), 2 * GB, None
+            ),
+        ],
         state=lambda: state,
         compress_all=lambda progress: [],
         decompress=lambda key: None,
@@ -182,7 +272,7 @@ def shoot(app: QApplication, lang: str, dark: bool) -> list[Path]:
     ctx, report = example_report()
     shell.checklist.boxes["hiberfil-reduced"].setChecked(True)
     run = example_engine().clean(report, ctx, shell.checklist.ticked())
-    shell._cleaned(run)
+    shell._cleaned(run, report)
     save("result")
     shell.window.home()
     shell.open_compress()
@@ -207,8 +297,14 @@ def main() -> int:
     from PIL import Image
 
     images = [Image.open(p).convert("P", palette=Image.Palette.ADAPTIVE) for p in frames]
-    images[0].save(OUT / "demo.gif", save_all=True, append_images=images[1:],
-                   duration=[2200, 2200, 2200, 2200], loop=0, optimize=True)
+    images[0].save(
+        OUT / "demo.gif",
+        save_all=True,
+        append_images=images[1:],
+        duration=[2200, 2200, 2200, 2200],
+        loop=0,
+        optimize=True,
+    )
     print(f"wrote {len(list(OUT.glob('*.png')))} screenshots and demo.gif to {OUT}")
     return 0
 

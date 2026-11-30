@@ -69,6 +69,26 @@ def run_in_background(
     return worker
 
 
+_exclusive = [False]
+
+
+def begin_exclusive() -> bool:
+    """Claim the single "changes the disk" slot (clean, compress, decompress, undo,
+    emergency). False if another such operation is already running."""
+    if _exclusive[0]:
+        return False
+    _exclusive[0] = True
+    return True
+
+
+def end_exclusive() -> None:
+    _exclusive[0] = False
+
+
+def exclusive_running() -> bool:
+    return _exclusive[0]
+
+
 def busy() -> bool:
     """True while any background job is running (used to confirm closing the window)."""
     return bool(_running)

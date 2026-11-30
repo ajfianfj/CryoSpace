@@ -190,3 +190,10 @@ def _block_real_effects(monkeypatch: pytest.MonkeyPatch) -> None:
         return real_bench(root, algos, work_parent, **kwargs)
 
     monkeypatch.setattr(bench, "bench", guarded_bench)
+    try:
+        from cryospace.gui import main_window, worker
+    except ImportError:  # GUI extra not installed
+        return
+    monkeypatch.setattr(main_window.MainWindow, "ask_close", lambda self: True)
+    monkeypatch.setattr(main_window.MainWindow, "tell", lambda self, message: None)
+    worker.end_exclusive()  # no test inherits another test's running operation

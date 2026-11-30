@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from cryospace.gui import worker
 from cryospace.gui.worker import run_in_background
 from cryospace.model import Text
 from cryospace.settings import Settings
@@ -59,6 +60,10 @@ T = {
     "undo": Text("可以撤销的系统改动", "System changes you can undo"),
     "undo_button": Text("撤销", "Undo"),
     "nothing": Text("没有可以撤销的改动。", "Nothing to undo."),
+    "undo_failed": Text(
+        "没有撤销成功（可能没有获得管理员授权），可以再试一次。",
+        "The undo did not complete (perhaps no administrator permission); try again.",
+    ),
 }
 
 
@@ -125,6 +130,10 @@ class SettingsPage(QWidget):
         layout.addWidget(undo_title)
         self.undo_area = QVBoxLayout()
         layout.addLayout(self.undo_area)
+        self.undo_status = QLabel()
+        self.undo_status.setObjectName("badge")
+        self.undo_status.setWordWrap(True)
+        layout.addWidget(self.undo_status)
         layout.addStretch(1)
 
         self.language_box.currentIndexChanged.connect(self._save)
@@ -184,14 +193,21 @@ class SettingsPage(QWidget):
         s.save()
 
     def _undo(self, item_id: str) -> None:
-        button = self.undo_buttons.get(item_id)
-        if button is not None:
+        if not worker.begin_exclusive():
+            return
+        for button in self.undo_buttons.values():
             button.setEnabled(False)
+        self.undo_status.setText("")
 
         def job(progress: Any) -> bool:
             return self.services.undo(item_id)
 
-        run_in_background(job, lambda _ok: self.reload(), lambda _m: self.reload())
+        run_in_background(job, self._undone, lambda _m: self._undone(False))
+
+    def _undone(self, ok: bool) -> None:
+        worker.end_exclusive()
+        self.reload()
+        self.undo_status.setText("" if ok else t("undo_failed", self.lang))
 
     def visible_text(self) -> str:
         return "\n".join(w.text() for w in self.findChildren(QLabel) if w.text())

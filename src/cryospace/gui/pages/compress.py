@@ -25,6 +25,7 @@ from cryospace.compress.games import game_key
 from cryospace.compress.software import TargetResult, soft_key
 from cryospace.compress.state import State
 from cryospace.display import gb
+from cryospace.gui import worker
 from cryospace.gui.worker import run_in_background
 from cryospace.model import Text
 from cryospace.settings import Settings
@@ -106,6 +107,7 @@ class CompressPage(QWidget):
         self.tabs.addTab(self._mode_list(programs, settings), t("programs", self.lang))
         self.tabs.addTab(self._mode_list(games, settings), t("games", self.lang))
         self.tabs.addTab(self._compressed_list(self.services.state()), t("done", self.lang))
+        self._lock(worker.exclusive_running())
 
     def _scroll(self, rows: list[QWidget]) -> QScrollArea:
         body = QWidget()
@@ -176,8 +178,15 @@ class CompressPage(QWidget):
 
     # --- actions -------------------------------------------------------------------------
 
+    def _lock(self, locked: bool) -> None:
+        self.start_button.setEnabled(not locked)
+        for button in self.decompress_buttons.values():
+            button.setEnabled(not locked)
+
     def start(self) -> None:
-        self.start_button.setEnabled(False)
+        if not worker.begin_exclusive():
+            return
+        self._lock(True)
         self.log.setPlainText(t("working", self.lang))
 
         def job(progress: Any) -> list[str]:
@@ -186,18 +195,19 @@ class CompressPage(QWidget):
         run_in_background(job, self._finished, self._failed, self.log.appendPlainText)
 
     def _finished(self, lines: list[str]) -> None:
-        self.start_button.setEnabled(True)
+        worker.end_exclusive()
         self.log.setPlainText("\n".join(lines))
         self.reload()
 
     def _failed(self, message: str) -> None:
-        self.start_button.setEnabled(True)
+        worker.end_exclusive()
+        self._lock(False)
         self.log.appendPlainText(message)
 
     def decompress(self, key: str) -> None:
-        button = self.decompress_buttons.get(key)
-        if button is not None:
-            button.setEnabled(False)
+        if not worker.begin_exclusive():
+            return
+        self._lock(True)
 
         def job(progress: Any) -> TargetResult | None:
             return self.services.decompress(key)
@@ -205,6 +215,7 @@ class CompressPage(QWidget):
         run_in_background(job, lambda r: self._decompressed(key, r), self._failed)
 
     def _decompressed(self, key: str, result: TargetResult | None) -> None:
+        worker.end_exclusive()
         if result is not None and result.outcome == "partial":
             self.log.appendPlainText(f"{key}: {t('partial', self.lang)}")
         self.reload()

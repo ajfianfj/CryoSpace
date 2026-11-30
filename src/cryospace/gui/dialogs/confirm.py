@@ -36,9 +36,24 @@ class ConfirmDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(tr(strings.ABOUT_TO, lang)))
         for item in items:
-            line = QLabel(f"• {item.title.for_lang(lang)}  {size_text(item, lang)}")
+            tag = f"  {tr(strings.PERMANENT, lang)}" if item.permanent else ""
+            line = QLabel(f"• {item.title.for_lang(lang)}  {size_text(item, lang)}{tag}")
             line.setWordWrap(True)
             layout.addWidget(line)
+        permanent = [i for i in items if i.permanent]
+        if permanent:
+            header = QLabel(tr(strings.PERMANENT_LIST, lang))
+            header.setObjectName("badge")
+            layout.addSpacing(6)
+            layout.addWidget(header)
+            for item in permanent:
+                line = QLabel(
+                    f"  ! {item.title.for_lang(lang)}  {size_text(item, lang)}  "
+                    f"{tr(strings.PERMANENT, lang)}"
+                )
+                line.setObjectName("badge")
+                line.setWordWrap(True)
+                layout.addWidget(line)
 
         self.permanent_ack: QCheckBox | None = None
         if any(i.permanent for i in items):
