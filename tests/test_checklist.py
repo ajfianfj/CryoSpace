@@ -178,3 +178,70 @@ def test_result_render_shows_actual_freed_and_undo_hint() -> None:
     assert "实际腾出 8.0 G" in out
     assert "多装 0 款" in out
     assert "undo" in out and "缩小休眠文件" in out
+
+
+def test_preselect_and_need_show_missing(make_ctx: MakeCtx) -> None:
+    ask, shown = _script("")
+    result = checklist.select(
+        _report(make_ctx),
+        "zh",
+        ask,
+        shown.append,
+        preselect=["pip-cache", "restore-points"],
+        need_bytes=20 * GB,
+    )
+    assert result == ["pip-cache", "restore-points"]
+    assert any("已勾选可腾出 14.0 G，还差 6.0 G" in s for s in shown)
+
+
+def test_need_met_says_enough(make_ctx: MakeCtx) -> None:
+    ask, shown = _script("")
+    checklist.select(_report(make_ctx), "zh", ask, shown.append, need_bytes=10 * GB)
+    assert any("已经够了" in s for s in shown)
+
+
+UNINSTALL = _item(
+    "uninstall-70", Category.UNINSTALL, 50 * GB, False, permanent=True, title="大游戏"
+)
+
+
+def test_tick_all_never_ticks_uninstall(make_ctx: MakeCtx) -> None:
+    ask, shown = _script("a", "")
+    result = checklist.select(_report(make_ctx, [*ITEMS, UNINSTALL]), "zh", ask, shown.append)
+    assert result is not None and "uninstall-70" not in result
+
+
+def test_uninstall_safety_synced_needs_nothing() -> None:
+    from cryospace.steam_cloud import CloudStatus
+
+    ask, shown = _script()
+    assert (
+        checklist.uninstall_safety(
+            [UNINSTALL], {"uninstall-70": CloudStatus.SYNCED}, "zh", ask, shown.append
+        )
+        == []
+    )
+
+
+def test_uninstall_safety_requires_phrase_and_offers_backup() -> None:
+    from cryospace.steam_cloud import CloudStatus
+
+    status = {"uninstall-70": CloudStatus.NONE}
+    ask, shown = _script("yes")
+    assert checklist.uninstall_safety([UNINSTALL], status, "zh", ask, shown.append) is None
+    assert any("大游戏" in s for s in shown)
+    ask, shown = _script("我了解存档可能丢失", "y")
+    assert checklist.uninstall_safety([UNINSTALL], status, "zh", ask, shown.append) == [
+        "uninstall-70"
+    ]
+    ask, shown = _script("我了解存档可能丢失", "")
+    assert checklist.uninstall_safety([UNINSTALL], status, "zh", ask, shown.append) == []
+
+
+def test_uninstall_rows_show_cloud_caveat(make_ctx: MakeCtx) -> None:
+    from dataclasses import replace
+
+    game = replace(UNINSTALL, caveat=Text("云存档已同步（3 个文件）；约 67 分钟", "synced"))
+    ask, shown = _script("q")
+    checklist.select(_report(make_ctx, [*ITEMS, game]), "zh", ask, shown.append)
+    assert any("云存档已同步（3 个文件）" in s for s in shown)

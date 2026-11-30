@@ -32,7 +32,7 @@ Default selection frees 19.8 G → room for 1 more big game
 |---|---|---|
 | 1 | Read-only scanner + "how many more games" | ✅ done |
 | 2 | Run the checklist (delete / system cleanup, with undo where possible) | ✅ done |
-| 3 | Steam integration: cloud-save check, "make room for this game" | planned |
+| 3 | Steam integration: cloud-save check, "make room for this game" | ✅ done |
 | 4 | Transparent compression for games and software, full-disk protection | planned |
 | 5 | GUI, packaged `.exe` | planned |
 
@@ -72,6 +72,7 @@ cryospace scan --json report.json
 cryospace clean --defaults --dry-run   # show what the pre-ticked items would do
 cryospace clean --items pip-cache,hiberfil-reduced
 cryospace undo                 # revert hibernation / CompactOS changes
+cryospace make-room https://store.steampowered.com/app/2358720/   # or an app id, or 130G
 ```
 
 Double-clicking `CryoSpace.exe` scans C:, then shows a numbered checklist: type numbers to tick, Enter to clean. One UAC prompt covers every item that needs admin.
@@ -83,7 +84,7 @@ Run from an administrator terminal to measure items such as restore points and `
 - The scanner is read-only; cleaning only touches what you ticked, and only old files inside the folders the scan measured (junctions are never followed).
 - System items use official Windows tools only (powercfg, compact, DISM, Disk Cleanup).
 - Shader caches are never part of "tick all".
-- CryoSpace never deletes game files. For game content it only suggests.
+- CryoSpace never deletes game files. Uninstalling always goes through Steam's own dialog, after a Steam Cloud save check (games without confirmed cloud saves need an explicit confirmation and can have their saves copied first).
 - Anything permanent is labelled and never pre-selected.
 
 ## Development

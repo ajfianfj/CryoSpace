@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,7 +11,7 @@ from cryospace.checklist import default_ids, is_available
 from cryospace.model import Category, ScanItem
 from cryospace.scanner import ScanReport
 
-HEADROOM = 1.1  # spec §4: install size × 1.1
+# spec §4: install size × 1.1
 ROUND_TO = 100_000_000  # 0.1 GB
 REVERSIBLE_SYSTEM = ("hiberfil-reduced", "compact-os")
 
@@ -31,7 +30,8 @@ class RoomPlan:
 
 
 def target_bytes(required: int) -> int:
-    return math.ceil(required * HEADROOM / ROUND_TO) * ROUND_TO
+    # Integer maths: 30 GB × 1.1 in floats is 33.000000000000004 GB and would round up.
+    return -(-required * 11 // (10 * ROUND_TO)) * ROUND_TO
 
 
 def choose_drive(

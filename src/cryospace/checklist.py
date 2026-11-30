@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from cryospace.clean.actions import Outcome, action_for
 from cryospace.clean.executor import RunResult
 from cryospace.display import CATEGORY_NAMES, PERMANENT, gb, size_text
 from cryospace.model import Category, ScanItem, Text
 from cryospace.scanner import ScanReport, games_gained
+from cryospace.steam_cloud import CloudStatus
 
 Ask = Callable[[str], str]
 Show = Callable[[str], None]
@@ -63,33 +64,67 @@ def _row(n: int, item: ScanItem, ticked: bool, drive: str, lang: str) -> str:
     return f"  {n:>2} {mark} {item.title.for_lang(lang)}  {size_text(item, lang)}{tag_text}"
 
 
-def _summary(report: ScanReport, rows: Sequence[ScanItem], ticked: set[str], lang: str) -> str:
+def _summary(
+    report: ScanReport,
+    rows: Sequence[ScanItem],
+    ticked: set[str],
+    lang: str,
+    need_bytes: int | None = None,
+) -> str:
     drive = report.drive
     reclaim = sum(
         i.bytes or 0 for i in rows if i.id in ticked and not i.frees_other_drive(drive.drive)
     )
+    if need_bytes is not None:
+        short = max(0, need_bytes - reclaim)
+        if lang == "zh":
+            tail = f"还差 {gb(short)}" if short else "已经够了"
+            return f"已勾选可腾出 {gb(reclaim)}，{tail}"
+        tail = f"{gb(short)} still missing" if short else "that is enough"
+        return f"Ticked items free {gb(reclaim)}; {tail}"
     more = games_gained(drive.free_bytes, reclaim, report.capacity.average_game_bytes)
     if lang == "zh":
         return f"已勾选可腾出 {gb(reclaim)} → 还能再装 {more} 款大作"
     return f"Ticked items free {gb(reclaim)} → room for {more} more big games"
 
 
-def _screen(report: ScanReport, rows: Sequence[ScanItem], ticked: set[str], lang: str) -> str:
-    lines = [_summary(report, rows, ticked, lang), ""]
+def _screen(
+    report: ScanReport,
+    rows: Sequence[ScanItem],
+    ticked: set[str],
+    lang: str,
+    need_bytes: int | None = None,
+) -> str:
+    lines = [_summary(report, rows, ticked, lang, need_bytes), ""]
     category: Category | None = None
     for n, item in enumerate(rows, 1):
         if item.category is not category:
             category = item.category
             lines.append(f"【{CATEGORY_NAMES[category].for_lang(lang)}】")
         lines.append(_row(n, item, item.id in ticked, report.drive.drive, lang))
+        if item.category is Category.UNINSTALL and item.caveat:
+            lines.append(f"        {item.caveat.for_lang(lang)}")
     return "\n".join(lines)
 
 
-def select(report: ScanReport, lang: str, ask: Ask, show: Show) -> list[str] | None:
-    """Let the user tick items. Returns ticked ids in row order, or ``None`` to quit."""
+def select(
+    report: ScanReport,
+    lang: str,
+    ask: Ask,
+    show: Show,
+    preselect: Iterable[str] | None = None,
+    need_bytes: int | None = None,
+) -> list[str] | None:
+    """Let the user tick items. Returns ticked ids in row order, or ``None`` to quit.
+
+    ``preselect`` replaces the default ticks (make-room suggestions); ``need_bytes`` makes
+    the summary line show how much is still missing.
+    """
     zh = lang == "zh"
     rows = _ordered(report)
-    ticked = set(default_ids(report))
+    available = {i.id for i in rows if is_available(i)}
+    start = default_ids(report) if preselect is None else preselect
+    ticked = {i for i in start if i in available}
     if not any(is_available(i) for i in rows):
         show("这次没有可以清理的项目。" if zh else "Nothing can be cleaned this time.")
         return None
@@ -105,7 +140,7 @@ def select(report: ScanReport, lang: str, ask: Ask, show: Show) -> list[str] | N
         if zh
         else f"Type numbers 1-{len(rows)}, or a / n / q."
     )
-    show(_screen(report, rows, ticked, lang))
+    show(_screen(report, rows, ticked, lang, need_bytes))
     while True:
         answer = ask(prompt).strip().lower()
         if answer == "q":
@@ -116,9 +151,12 @@ def select(report: ScanReport, lang: str, ask: Ask, show: Show) -> list[str] | N
             show("还没有勾选任何项目。" if zh else "Nothing is ticked yet.")
             continue
         if answer == "a":
-            # Shader caches are never part of "tick all" (user decision 2026-11-30).
+            # Never part of "tick all": shader caches (user decision 2026-11-30) and
+            # uninstalling games (each one must be ticked on purpose).
             ticked = {
-                i.id for i in rows if is_available(i) and i.category is not Category.SHADER_CACHE
+                i.id
+                for i in rows
+                if is_available(i) and i.category not in (Category.SHADER_CACHE, Category.UNINSTALL)
             }
         elif answer == "n":
             ticked = set()
@@ -137,7 +175,7 @@ def select(report: ScanReport, lang: str, ask: Ask, show: Show) -> list[str] | N
                     )
                     continue
                 ticked ^= {item.id}
-        show(_screen(report, rows, ticked, lang))
+        show(_screen(report, rows, ticked, lang, need_bytes))
 
 
 def confirm(
@@ -208,3 +246,49 @@ def render_result(
             else f"Can be undone: {names} (run `CryoSpace.exe undo`)"
         )
     return "\n".join(lines)
+
+
+CONFIRM_PHRASE = Text("我了解存档可能丢失", "I understand")
+
+
+def uninstall_safety(
+    items: Sequence[ScanItem],
+    statuses: Mapping[str, CloudStatus],
+    lang: str,
+    ask: Ask,
+    show: Show,
+) -> list[str] | None:
+    """Spec §7 cloud-save check before uninstalling.
+
+    Games whose cloud saves aren't confirmed synced get a warning; the user must type the
+    confirmation phrase, then may back their saves up. Returns the item ids to back up, or
+    ``None`` if the user did not confirm.
+    """
+    zh = lang == "zh"
+    at_risk = [
+        i
+        for i in items
+        if i.category is Category.UNINSTALL
+        and statuses.get(i.id, CloudStatus.UNKNOWN) is not CloudStatus.SYNCED
+    ]
+    if not at_risk:
+        return []
+    lines = [
+        "⚠⚠ 下面这些游戏没有确认同步的云存档，卸载后存档可能丢失："
+        if zh
+        else "⚠⚠ These games have no confirmed cloud saves; saves may be lost:"
+    ]
+    lines += [f"  ⚠ {i.title.for_lang(lang)}" for i in at_risk]
+    show("\n".join(lines))
+    phrase = CONFIRM_PHRASE.for_lang(lang)
+    answer = ask(
+        f"输入“{phrase}”继续，其他任意键取消：" if zh else f"Type '{phrase}' to continue: "
+    )
+    if answer.strip() != phrase:
+        return None
+    backup = ask(
+        "要先把这些游戏的存档复制到 文档\\CryoSpace 存档备份 吗？输入 y 备份，回车跳过："
+        if zh
+        else "Copy these games' saves to Documents\\CryoSpace 存档备份 first? y = back up: "
+    )
+    return [i.id for i in at_risk] if backup.strip().lower() in ("y", "yes") else []

@@ -154,7 +154,7 @@ def test_double_click_flow_select_confirm_clean(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    answers = iter(["", "y", ""])  # accept default ticks, type y, press Enter to exit
+    answers = iter(["1", "", "y", ""])  # menu 1, default ticks, type y, Enter to exit
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     monkeypatch.setattr(cli, "default_lang", lambda: "zh")
     assert cli.main([]) == 0
@@ -177,7 +177,7 @@ def test_double_click_quit_still_saves_report(
 def test_double_click_cancel_at_confirm_cleans_nothing(
     world: CleanWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    answers = iter(["", "", ""])  # Enter at the confirm step must NOT start cleaning
+    answers = iter(["", "", "", ""])  # Enter at the confirm step must NOT clean
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     assert cli.main([]) == 0
     assert (world.cache / "a.whl").exists()

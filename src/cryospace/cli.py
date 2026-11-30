@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -22,9 +23,13 @@ from cryospace.clean.actions import (
 from cryospace.clean.elevate import run_elevated
 from cryospace.clean.executor import RunResult
 from cryospace.clean.plan import CleanPlan, PlanItem, build_plan
+from cryospace.clean.uninstall import backup_saves, default_backup_root
 from cryospace.display import CATEGORY_NAMES, PERMANENT, gb, size_text
-from cryospace.model import CommandRunner, ProcessCommandRunner, ScanContext, Text
+from cryospace.make_room import choose_drive, plan_room, target_bytes
+from cryospace.model import Category, CommandRunner, ProcessCommandRunner, ScanContext, Text
 from cryospace.scanner import Scanner, ScanReport
+from cryospace.steam_cloud import CloudStatus, cloud_status
+from cryospace.store import fetch_requirement, parse_app_id, parse_size
 
 __all__ = ["gb", "main", "render"]
 
@@ -150,6 +155,13 @@ def build_parser() -> argparse.ArgumentParser:
     chosen.add_argument("--defaults", action="store_true", help="the pre-ticked items")
     clean.add_argument("--dry-run", action="store_true", help="show what would be done")
     clean.add_argument("--yes", action="store_true", help="confirm items that can't be undone")
+    room = sub.add_parser("make-room", help="make room to install a Steam game")
+    room.add_argument("game", nargs="?", help="store link, app id, or size such as 130G")
+    room.add_argument(
+        "--drive",
+        help="drive to make room on (default: the Steam library drive with the most free space)",
+    )
+    room.add_argument("--lang", choices=["zh", "en"], help="output language")
     undo = sub.add_parser("undo", help="undo a reversible change (hibernation, CompactOS)")
     undo.add_argument("--lang", choices=["zh", "en"], help="output language")
     return parser
@@ -248,6 +260,17 @@ def cmd_clean(args: argparse.Namespace, drive: str, lang: str) -> int:
             file=sys.stderr,
         )
         return 1
+    by_id = {i.id: i for i in report.items}
+    backups = checklist.uninstall_safety(
+        [by_id[i.id] for i in plan.items],
+        _cloud_statuses(report, ctx.steam_root),
+        lang,
+        input,
+        print,
+    )
+    if backups is None:
+        return 1
+    _backup(report, ctx, backups, lang)
     run = _run_clean(plan, report, ctx, lang)
     print(checklist.render_result(run, _titles(report), report.capacity.average_game_bytes, lang))
     return 2 if any(r.outcome is Outcome.FAILED for r in run.results) else 0
@@ -302,9 +325,149 @@ def _save(path: Path, text: str, lang: str) -> None:
         print(f"保存失败：{exc}" if lang == "zh" else f"Could not save {path.name}: {exc}")
 
 
+def _cloud_statuses(report: ScanReport, steam_root: Path | None) -> dict[str, CloudStatus]:
+    out: dict[str, CloudStatus] = {}
+    for item in report.items:
+        if item.category is Category.UNINSTALL and steam_root is not None:
+            app_id = int(item.id.removeprefix("uninstall-"))
+            out[item.id] = cloud_status(steam_root, app_id)[0]
+    return out
+
+
+def _backup(report: ScanReport, ctx: ScanContext, ids: Sequence[str], lang: str) -> None:
+    if ctx.steam_root is None:
+        return
+    titles = _titles(report)
+    for item_id in ids:
+        app_id = int(item_id.removeprefix("uninstall-"))
+        name = titles[item_id].for_lang(lang)
+        try:
+            dest = backup_saves(ctx.steam_root, app_id, name, default_backup_root())
+        except OSError as exc:
+            print(
+                f"备份《{name}》失败：{exc}" if lang == "zh" else f"Backup of {name} failed: {exc}"
+            )
+            continue
+        if dest is not None:
+            print(
+                f"已备份《{name}》的存档到：{dest}" if lang == "zh" else f"Saved {name} to: {dest}"
+            )
+
+
+def clean_selected(
+    report: ScanReport,
+    ctx: ScanContext,
+    selected: Sequence[str],
+    lang: str,
+    *,
+    require_y: bool,
+) -> RunResult | None:
+    """Safety checks, confirmation, backups, then the clean. ``None`` if cancelled."""
+    by_id = {i.id: i for i in report.items}
+    chosen = [by_id[i] for i in selected]
+    backups = checklist.uninstall_safety(
+        chosen, _cloud_statuses(report, ctx.steam_root), lang, input, print
+    )
+    if backups is None:
+        print("已取消。" if lang == "zh" else "Cancelled.")
+        return None
+    if not checklist.confirm(chosen, lang, input, print, require_y=require_y):
+        return None
+    _backup(report, ctx, backups, lang)
+    plan = build_plan(report, selected, ctx.steam_root, _profile())
+    return _run_clean(plan, report, ctx, lang)
+
+
+def _ask_requirement(game: str | None, lang: str) -> tuple[str, int] | None:
+    """``(name, bytes)`` from a size like 130G, a store link or an app id."""
+    zh = lang == "zh"
+    text = game
+    while True:
+        if text is None or not text.strip():
+            text = input(
+                "输入 Steam 商店链接、游戏编号，或需要的大小（例如 130G），直接回车退出："
+                if zh
+                else "Steam store link, app id, or size (e.g. 130G); Enter to quit: "
+            )
+            if not text.strip():
+                return None
+        size = parse_size(text)
+        if size is not None:
+            return (text.strip(), size)
+        app_id = parse_app_id(text)
+        if app_id is not None:
+            print("正在查询 Steam 商店……" if zh else "Asking the Steam store…", flush=True)
+            info = fetch_requirement(app_id)
+            if info is not None:
+                return (info.name_zh if zh else info.name_en, info.bytes)
+            print(
+                "查不到这款游戏需要多大空间，请直接输入大小，例如 130G。"
+                if zh
+                else "Could not get the size from Steam; type it, e.g. 130G."
+            )
+        else:
+            print("没看懂，请输入链接、编号或大小。" if zh else "Not understood.")
+        text = None
+
+
+def make_room_flow(game: str | None, drive: str | None, lang: str) -> RunResult | None:
+    zh = lang == "zh"
+    wanted = _ask_requirement(game, lang)
+    if wanted is None:
+        return None
+    name, required = wanted
+    root = steam.find_steam_root()
+    if drive is None:
+        libraries = steam.load_library_paths(root) if root else []
+        drive = choose_drive(
+            libraries,
+            lambda d: shutil.disk_usage(f"{d}:\\").free,
+            os.environ.get("SYSTEMDRIVE", "C:")[:1].upper(),
+        )
+    ctx, report = _scan(drive, False, lang)
+    target = target_bytes(required)
+    room = plan_room(report, target)
+    if zh:
+        print(
+            f"《{name}》需要 {gb(required)}，留 10% 余量按 {gb(target)} 算；"
+            f"{drive} 盘剩余 {gb(room.free)}。"
+        )
+    else:
+        print(
+            f"{name} needs {gb(required)}; with 10% headroom {gb(target)}. "
+            f"Free on {drive}: {gb(room.free)}."
+        )
+    if room.gap == 0:
+        print("现在就装得下，不用清理。" if zh else "It already fits; nothing to clean.")
+        return None
+    print(f"还差 {gb(room.gap)}。" if zh else f"{gb(room.gap)} missing.")
+    if not room.enough:
+        print(
+            f"就算全部清理也只能腾出 {gb(room.covered)}，还是不够。"
+            if zh
+            else f"Even everything frees only {gb(room.covered)}; not enough."
+        )
+    selected = checklist.select(
+        report, lang, input, print, preselect=room.suggested, need_bytes=room.gap
+    )
+    if not selected:
+        return None
+    run = clean_selected(report, ctx, selected, lang, require_y=True)
+    if run is None:
+        return None
+    print()
+    print(checklist.render_result(run, _titles(report), report.capacity.average_game_bytes, lang))
+    after = run.free_after.get(drive, room.free)
+    if after >= target:
+        print(f"现在可以安装《{name}》了。" if zh else f"You can install {name} now.")
+    else:
+        print(f"还差 {gb(target - after)}。" if zh else f"{gb(target - after)} still missing.")
+    return run
+
+
 def double_click() -> int:
     """No arguments (e.g. the .exe was double-clicked): scan the system drive, save the
-    report next to the program, offer the checklist, and keep the window open."""
+    report next to the program, offer the two flows, and keep the window open."""
     lang = default_lang()
     zh = lang == "zh"
     _setup_streams()
@@ -321,19 +484,34 @@ def double_click() -> int:
         _save(folder / f"CryoSpace-{stamp}.txt", text, lang)
         _save(folder / f"CryoSpace-{stamp}.json", report.to_json(), lang)
         print()
-        selected = checklist.select(report, lang, input, print)
-        if selected:
-            by_id = {i.id: i for i in report.items}
-            chosen = [by_id[i] for i in selected]
-            if checklist.confirm(chosen, lang, input, print, require_y=True):
-                plan = build_plan(report, selected, ctx.steam_root, _profile())
-                run = _run_clean(plan, report, ctx, lang)
-                result = checklist.render_result(
-                    run, _titles(report), report.capacity.average_game_bytes, lang
-                )
-                print()
-                print(result)
-                _save(folder / f"CryoSpace-{stamp}-结果.txt", result, lang)
+        choice = (
+            input(
+                "请选择：1 = 一键瘦身（回车），2 = 装新游戏，帮我腾地方，q = 退出："
+                if zh
+                else "Choose: 1 = free up space (Enter), 2 = make room for a new game, q = quit: "
+            )
+            .strip()
+            .lower()
+        )
+        run: RunResult | None = None
+        if choice in ("", "1"):
+            selected = checklist.select(report, lang, input, print)
+            if selected:
+                run = clean_selected(report, ctx, selected, lang, require_y=True)
+                if run is not None:
+                    print()
+                    print(
+                        checklist.render_result(
+                            run, _titles(report), report.capacity.average_game_bytes, lang
+                        )
+                    )
+        elif choice == "2":
+            run = make_room_flow(None, None, lang)
+        if run is not None:
+            result = checklist.render_result(
+                run, _titles(report), report.capacity.average_game_bytes, lang
+            )
+            _save(folder / f"CryoSpace-{stamp}-结果.txt", result, lang)
         print()
         print(f"结果已保存到：{folder}" if zh else f"Reports saved to: {folder}")
     except Exception as exc:  # show the error instead of a window that vanishes
@@ -370,6 +548,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_clean(args, drive, lang)
     if args.command == "undo":
         return cmd_undo(lang)
+    if args.command == "make-room":
+        room_drive = args.drive.rstrip(":\\/").upper() if args.drive else None
+        if room_drive is not None and (len(room_drive) != 1 or not drive_exists(room_drive)):
+            print(f"cryospace: drive not found: {args.drive}", file=sys.stderr)
+            return 1
+        run = make_room_flow(args.game, room_drive, lang)
+        return 2 if run and any(r.outcome is Outcome.FAILED for r in run.results) else 0
     _, report = _scan(drive, args.deep, lang)
     print(render(report, lang))
     if args.json:

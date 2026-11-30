@@ -51,6 +51,7 @@ def _report(make_ctx: MakeCtx, free: int) -> ScanReport:
 
 def test_target_adds_ten_percent_rounded_up() -> None:
     assert target_bytes(130 * GB) == 143 * GB
+    assert target_bytes(30 * GB) == 33 * GB  # no float rounding error
     assert target_bytes(1_234_000_000) == 1_400_000_000  # 1.3574 G -> 1.4 G
 
 
