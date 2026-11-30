@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import os
 import shutil
@@ -30,6 +31,8 @@ from cryospace.compress import games, software
 from cryospace.compress.software import TargetResult
 from cryospace.compress.state import State
 from cryospace.display import CATEGORY_NAMES, PERMANENT, gb, size_text
+from cryospace.guard import check, emergency, task
+from cryospace.guard.emergency import EMERGENCY_BYTES
 from cryospace.make_room import choose_drive, plan_room, target_bytes, usable_drives
 from cryospace.model import Category, CommandRunner, ProcessCommandRunner, ScanContext, Text
 from cryospace.scanner import FALLBACK_GAME_BYTES, Scanner, ScanReport, estimate_capacity
@@ -242,11 +245,6 @@ def cmd_status(lang: str) -> int:
     return 0
 
 
-def protection_status_lines(lang: str) -> list[str]:
-    """Filled in by the full-disk protection task."""
-    return []
-
-
 def cmd_decompress(args: argparse.Namespace, lang: str) -> int:
     state = State.load()
     keys = list(state.entries) if args.all else [args.key] if args.key else []
@@ -325,6 +323,144 @@ def cmd_compress(args: argparse.Namespace, lang: str) -> int:
     return 0
 
 
+def system_free() -> int:
+    return shutil.disk_usage(f"{os.environ.get('SYSTEMDRIVE', 'C:')[:1]}:\\").free
+
+
+def real_guard_env() -> check.GuardEnv:
+    """The real environment for the daily check (user-level, no admin)."""
+    from cryospace.sizer import measure
+
+    state, settings = State.load(), Settings.load()
+    local_programs = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Programs"
+    folders = software_folders_here()
+    prefix = os.path.normcase(str(local_programs)).rstrip("\\") + os.sep
+    user = [f for f in folders if os.path.normcase(str(f)).startswith(prefix)]
+    admin = [f for f in folders if f not in user]
+    running = win32.running_exe_paths()
+    command = task.guard_command()
+
+    def compress(folder: Path) -> int:
+        mode = settings.mode_for(software.soft_key(folder))
+        return software.compress_program(folder, mode, state, running).saved
+
+    return check.GuardEnv(
+        free=system_free,
+        state=state,
+        settings=settings,
+        user_programs=lambda: user,
+        admin_programs=lambda: admin,
+        compress=compress,
+        set_hourly=lambda on: _set_hourly(command, on),
+        notify=check.toast,
+        ensure_emergency=lambda free: emergency.ensure_emergency_file(free=free),
+        current_size=lambda p: measure(Path(p)).bytes,
+    )
+
+
+def _set_hourly(command: str, on: bool) -> None:
+    task.set_hourly(command, on)
+
+
+def cmd_guard() -> int:
+    """Hidden: run by the scheduled task. Silent; never raises."""
+    try:
+        check.run_guard(real_guard_env())
+    except Exception:  # a background check must never crash with a dialog
+        return 1
+    return 0
+
+
+def protection_status_lines(lang: str) -> list[str]:
+    zh = lang == "zh"
+    tasks = task.installed()
+    has_space = emergency.exists()
+    if zh:
+        return [
+            "每天检查：" + ("已开启" if tasks[task.DAILY] else "未开启（cryospace protect on）"),
+            "空间紧张时每小时检查：" + ("正在进行" if tasks[task.HOURLY] else "未进行"),
+            "救急空间（1G）：" + ("已就位" if has_space else "未建立（剩余空间不足时不会建立）"),
+        ]
+    return [
+        "Daily check: " + ("on" if tasks[task.DAILY] else "off (cryospace protect on)"),
+        "Hourly check while space is low: " + ("running" if tasks[task.HOURLY] else "not running"),
+        "Emergency space (1 GB): " + ("in place" if has_space else "not created (not enough room)"),
+    ]
+
+
+def cmd_protect(action: str, lang: str) -> int:
+    zh = lang == "zh"
+    if action == "on":
+        made = emergency.ensure_emergency_file()
+        ok = task.install_daily(task.guard_command())
+        print(
+            ("每天检查已开启。" if ok else "开启每天检查失败。")
+            if zh
+            else ("Daily check is on." if ok else "Could not create the daily check.")
+        )
+        if made:
+            print("1G 救急空间已就位。" if zh else "1 GB emergency space is in place.")
+        return 0 if ok else 2
+    if action == "off":
+        task.uninstall()
+        print(
+            "每天检查已关闭。1G 救急空间会保留（这一项不能关闭）。"
+            if zh
+            else "Daily check is off. The 1 GB emergency space stays (it can't be switched off)."
+        )
+        return 0
+    for line in protection_status_lines(lang):
+        print(line)
+    return 0
+
+
+def cmd_emergency(lang: str) -> int:
+    """spec §6B emergency mode. Must work even when nothing can be written."""
+    zh = lang == "zh"
+    print("紧急释放空间" if zh else "Emergency: free up space")
+    freed = emergency.release_emergency_file()
+    if freed:
+        print(
+            f"① 已释放救急空间 {gb(freed)}" if zh else f"1. Released emergency space: {gb(freed)}"
+        )
+    drive = os.environ.get("SYSTEMDRIVE", "C:")[:1].upper()
+    ctx, report = _scan(drive, False, lang)
+    safe = [
+        i.id
+        for i in report.items
+        if i.category is Category.SAFE_DELETE and checklist.is_available(i)
+    ]
+    if safe:
+        print("② 清理放心删的缓存：" if zh else "2. Clear safe-to-delete caches:")
+        run = clean_selected(report, ctx, safe, lang, require_y=True)
+        if run is not None:
+            print(checklist.render_result(run, _titles(report), FALLBACK_GAME_BYTES, lang))
+    print("③ 压缩不常用的软件……" if zh else "3. Compressing rarely used programs…", flush=True)
+    try:
+        check.run_guard(real_guard_env())
+    except Exception as exc:  # keep going: the remaining steps may still help
+        print(f"   压缩出错：{exc!r}" if zh else f"   compression failed: {exc!r}")
+    if system_free() < emergency.CREATE_ONLY_ABOVE:
+        print(
+            "④ 还是不够。下面这些需要你自己决定（系统项目和久未游玩的游戏）："
+            if zh
+            else "4. Still not enough. Decide on these (system items, idle games):"
+        )
+        selected = checklist.select(report, lang, input, print, preselect=[])
+        if selected:
+            run = clean_selected(report, ctx, selected, lang, require_y=True)
+            if run is not None:
+                print(checklist.render_result(run, _titles(report), FALLBACK_GAME_BYTES, lang))
+    if emergency.ensure_emergency_file(free=system_free()):
+        print("⑤ 已重新建立 1G 救急空间。" if zh else "5. Emergency space re-created.")
+    print(
+        f"现在 {drive} 盘剩余 {gb(system_free())}。"
+        if zh
+        else f"Free on {drive}: now {gb(system_free())}."
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="cryospace", description="Fit more Steam games on a small SSD.")
     parser.add_argument("--version", action="version", version=__version__)
@@ -368,6 +504,11 @@ def build_parser() -> argparse.ArgumentParser:
     sett.add_argument("--override", action="append", metavar="KEY=faster|smaller|never|default")
     sett.add_argument("--rebound-margin", choices=["on", "off"], dest="rebound_margin")
     sett.add_argument("--lang", choices=["zh", "en"], help="output language")
+    prot = sub.add_parser("protect", help="daily full-disk check (user level)")
+    prot.add_argument("action", choices=["on", "off", "status"])
+    prot.add_argument("--lang", choices=["zh", "en"], help="output language")
+    emer = sub.add_parser("emergency", help="the disk is full: free space step by step")
+    emer.add_argument("--lang", choices=["zh", "en"], help="output language")
     undo = sub.add_parser("undo", help="undo a reversible change (hibernation, CompactOS)")
     undo.add_argument("--lang", choices=["zh", "en"], help="output language")
     return parser
@@ -423,7 +564,9 @@ def _run_clean(plan: CleanPlan, report: ScanReport, ctx: ScanContext, lang: str)
     env = env_for_plan(plan, ctx.is_elevated)
     print("正在清理，请稍候……" if lang == "zh" else "Cleaning, please wait…", flush=True)
     run = executor.run_plan(plan, env, launcher)
-    history.record(run.results, _titles(report), history_path())
+    # Disk full or data folder unwritable: the clean itself still counts.
+    with contextlib.suppress(OSError):
+        history.record(run.results, _titles(report), history_path())
     return run
 
 
@@ -745,6 +888,18 @@ def double_click() -> int:
     code = 0
     try:
         drive = os.environ.get("SYSTEMDRIVE", "C:")[:1].upper()
+        if system_free() < EMERGENCY_BYTES:
+            answer = input(
+                f"{drive} 盘几乎满了（只剩 {gb(system_free())}），要先紧急释放空间吗？输入 y 进入："
+                if zh
+                else f"Drive {drive}: is almost full ({gb(system_free())} left). "
+                "Free space now? y = yes: "
+            )
+            if answer.strip().lower() in ("y", "yes"):
+                cmd_emergency(lang)
+                print()
+                input("按回车键退出……" if zh else "Press Enter to exit…")
+                return 0
         print("正在扫描，请稍候……" if zh else "Scanning, please wait…", flush=True)
         ctx = ScanContext.for_current_machine(drive)
         report = Scanner.create_default(False).run(ctx)
@@ -810,6 +965,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not argv:
         return double_click()
     _setup_streams()
+    if argv[0] == "_guard":
+        return cmd_guard()
     if argv[0] == "_execute-plan":
         return cmd_execute_plan(*argv[1:4]) if len(argv) == 4 else 1
     if argv[0] == "_run-undo" and len(argv) == 3:
@@ -839,6 +996,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _dispatch(args: argparse.Namespace, drive: str, lang: str) -> int:
+    if args.command == "protect":
+        return cmd_protect(args.action, lang)
+    if args.command == "emergency":
+        return cmd_emergency(lang)
     if args.command == "compress":
         return cmd_compress(args, lang)
     if args.command == "decompress":
