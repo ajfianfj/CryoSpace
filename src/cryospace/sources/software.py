@@ -14,6 +14,8 @@ from cryospace.sizer import is_reparse_dir, measure
 
 # Median XPRESS16K saving on ordinary software in the 2026-11-14 benchmark, rounded down.
 SOFTWARE_RATIO = 0.45
+# A folder whose on-disk size is under 75% of its file lengths is already compressed.
+ALREADY_COMPRESSED = 0.75
 
 # Vendor folders whose sub-folders are separate products.
 VENDOR_FOLDERS = frozenset({"microsoft", "google", "tencent"})
@@ -73,7 +75,10 @@ class SoftwareCompressionEstimateSource:
         for folder in self.program_folders(ctx):
             if steam_root and str(folder).lower() == steam_root:
                 continue
-            total += measure(folder).bytes
+            r = measure(folder)
+            if r.logical_bytes and r.bytes < ALREADY_COMPRESSED * r.logical_bytes:
+                continue  # already compressed (by CryoSpace, CompactGUI, compact.exe…)
+            total += r.bytes
         estimate = int(total * SOFTWARE_RATIO)
         if estimate <= 0:
             return

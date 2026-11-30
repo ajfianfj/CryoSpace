@@ -72,6 +72,8 @@ cryospace make-room https://store.steampowered.com/app/2358720/   # 也可以填
 
 双击 `CryoSpace.exe` 会扫描 C 盘并显示带编号的清单：输入编号勾选，回车开始清理。需要管理员权限的项目只弹一次授权窗口。
 
+输出被管道传给别的命令时使用 UTF-8。在 Windows PowerShell 5 里，请先运行 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`，否则中文会乱码（PowerShell 7 和 Windows Terminal 不需要）。
+
 用管理员身份打开终端运行，可以测量还原点、`C:\Windows\Temp` 等更多项目。
 
 ## 安全规则

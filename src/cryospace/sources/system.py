@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from cryospace import win32
+from cryospace.clean.actions import dism, powershell
 from cryospace.model import Category, ScanContext, ScanItem, ScanSource, Status, Text
 from cryospace.sizer import measure
 
@@ -125,7 +126,17 @@ class RestorePointSource:
         "Snapshots Windows saves so you can undo system changes; deleting them removes "
         "those restore points.",
     )
-    COMMAND = "(Get-CimInstance Win32_ShadowStorage | Measure-Object UsedSpace -Sum).Sum"
+
+    @staticmethod
+    def command(system_drive: str) -> str:
+        """Shadow storage used on the system volume only (not on other drives)."""
+        letter = system_drive[:1].upper()
+        return (
+            f"$v = (Get-CimInstance Win32_Volume -Filter \"DriveLetter='{letter}:'\").DeviceID; "
+            "(Get-CimInstance Win32_ShadowStorage | "
+            "Where-Object { $_.Volume.DeviceID -eq $v } | "
+            "Measure-Object UsedSpace -Sum).Sum"
+        )
 
     def scan(self, ctx: ScanContext) -> Iterator[ScanItem]:
         if not ctx.is_elevated:
@@ -140,7 +151,9 @@ class RestorePointSource:
             )
             return
         result = ctx.runner.run(
-            "powershell", ["-NoProfile", "-NonInteractive", "-Command", self.COMMAND], 60
+            powershell(),
+            ["-NoProfile", "-NonInteractive", "-Command", self.command(ctx.system_drive)],
+            60,
         )
         text = result.stdout.strip()
         if result.ok and text == "":
@@ -225,7 +238,7 @@ class ComponentStoreSource:
             )
             return
         result = ctx.runner.run(
-            "dism", ["/Online", "/Cleanup-Image", "/AnalyzeComponentStore"], 600
+            dism(), ["/Online", "/Cleanup-Image", "/AnalyzeComponentStore"], 600
         )
         size = parse_dism_reclaimable(result.stdout) if result.ok else None
         if size is None:

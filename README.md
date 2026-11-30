@@ -77,6 +77,8 @@ cryospace make-room https://store.steampowered.com/app/2358720/   # or an app id
 
 Double-clicking `CryoSpace.exe` scans C:, then shows a numbered checklist: type numbers to tick, Enter to clean. One UAC prompt covers every item that needs admin.
 
+Output is UTF-8 when piped. In Windows PowerShell 5, run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` first if you pipe it into other commands (PowerShell 7 and Windows Terminal need nothing).
+
 Run from an administrator terminal to measure items such as restore points and `C:\Windows\Temp`.
 
 ## Safety rules

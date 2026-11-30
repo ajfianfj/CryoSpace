@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
@@ -81,18 +82,41 @@ class ProcessCommandRunner:
 
     def run(self, exe: str, args: Sequence[str], timeout: float) -> CommandResult:
         try:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 [exe, *args],
-                capture_output=True,
-                timeout=timeout,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                check=False,
             )
-        except subprocess.TimeoutExpired:
-            return CommandResult(-1, "", timed_out=True)
         except OSError:
             return CommandResult(-1, "")
-        return CommandResult(proc.returncode, _decode(proc.stdout))
+        try:
+            out, _ = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            # A grandchild (e.g. DismHost.exe) may still hold the pipes: don't wait forever.
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.communicate(timeout=5)
+            return CommandResult(-1, "", timed_out=True)
+        return CommandResult(proc.returncode, _decode(out))
+
+
+def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
+    """Kill the process and everything it started."""
+    import os
+
+    taskkill = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "taskkill.exe")
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        subprocess.run(
+            [taskkill, "/T", "/F", "/PID", str(proc.pid)],
+            capture_output=True,
+            timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+    with contextlib.suppress(OSError):
+        proc.kill()
 
 
 def _decode(raw: bytes) -> str:

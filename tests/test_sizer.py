@@ -128,3 +128,16 @@ def test_min_age_uses_creation_time_too(tmp_path: Path) -> None:
     # Installers unpack archives keeping old modification times; creation time is now.
     _file(tmp_path / "unpacked.bin", 5000, age=timedelta(days=3), created_age=timedelta(0))
     assert measure(tmp_path, min_age=timedelta(hours=24)).bytes == 0
+
+
+def test_wof_compressed_file_counts_real_size(tmp_path: Path) -> None:
+    # WOF-compressed files carry no visible attribute in directory listings.
+    f = tmp_path / "big.dll"
+    f.write_bytes(b"CryoSpace test data " * 200_000)  # 4 MB
+    subprocess.run(["compact", "/c", "/exe:xpress16k", str(f)], check=True, capture_output=True)
+    try:
+        result = measure(tmp_path)
+        assert result.bytes < 1_000_000
+        assert result.logical_bytes == 4_000_000
+    finally:
+        subprocess.run(["compact", "/u", "/exe", str(f)], capture_output=True)

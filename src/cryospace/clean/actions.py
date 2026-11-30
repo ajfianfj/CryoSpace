@@ -196,7 +196,7 @@ class FileCleanAction:
         if min_age_hours:
             cutoff = (env.now - timedelta(hours=min_age_hours)).timestamp()
         libraries = env.steam_libraries()
-        freed = skipped = 0
+        freed = skipped = skipped_dirs = 0
         refused: list[str] = []
         for path in paths:
             r = delete_old_files(path, cutoff, libraries, env.profile)
@@ -204,19 +204,20 @@ class FileCleanAction:
                 refused.append(f"{path}: {r.refused}")
             freed += r.freed_bytes
             skipped += r.skipped_files
+            skipped_dirs += r.skipped_dirs
         if refused and freed == 0:
             reason = "; ".join(refused)
             return ActionResult(
                 item.id, Outcome.FAILED, 0, Text(f"拒绝清理：{reason}", f"refused: {reason}")
             )
-        if skipped or refused:
+        if skipped or skipped_dirs or refused:
             return ActionResult(
                 item.id,
                 Outcome.PARTIAL,
                 freed,
                 Text(
-                    f"{skipped} 个文件正在使用或受保护，已跳过",
-                    f"{skipped} files in use or protected were skipped",
+                    f"{skipped} 个文件、{skipped_dirs} 个文件夹正在使用或受保护，已跳过",
+                    f"{skipped} files and {skipped_dirs} folders in use or protected were skipped",
                 ),
             )
         return ActionResult(item.id, Outcome.DONE, freed)

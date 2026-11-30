@@ -34,6 +34,7 @@ class DeleteResult:
     deleted_files: int = 0
     skipped_files: int = 0
     refused: str | None = None
+    skipped_dirs: int = 0
 
 
 def delete_old_files(
@@ -59,7 +60,7 @@ def _clean_dir(
 ) -> None:
     handle = win32.lock_directory(path)
     if handle is None:  # became a junction, vanished, or can't be opened
-        result.skipped_files += 1
+        result.skipped_dirs += 1
         return
     try:
         if _on_enter_dir is not None:
@@ -67,7 +68,7 @@ def _clean_dir(
         try:
             entries = list(os.scandir(path))
         except OSError:
-            result.skipped_files += 1
+            result.skipped_dirs += 1
             return
         for entry in entries:
             _clean_entry(entry, cutoff, cluster, result)

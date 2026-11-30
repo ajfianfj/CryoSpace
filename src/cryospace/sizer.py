@@ -23,11 +23,15 @@ _SPECIAL = (
 )
 
 
+ASK_SIZE_FROM = 64 * 1024
+
+
 @dataclass(frozen=True)
 class SizeResult:
     bytes: int
     partial: bool
     access_denied: bool
+    logical_bytes: int = 0  # file lengths before any compression
 
 
 def is_old(st: os.stat_result, cutoff: float) -> bool:
@@ -77,6 +81,7 @@ def measure(
     cluster = win32.cluster_size(root)
 
     total = 0
+    logical = 0
     partial = False
     seen_links: set[tuple[int, int]] = set()
     # The long-path prefix lifts the 260-character limit for everything below the root.
@@ -127,9 +132,12 @@ def measure(
                     if key in seen_links:
                         continue
                     seen_links.add(key)
-            if attrs & _SPECIAL:
+            logical += st.st_size
+            # WOF-compressed files show no attribute in listings, so ask Windows for the
+            # real size of every file big enough to matter.
+            if attrs & _SPECIAL or st.st_size >= ASK_SIZE_FROM:
                 size = win32.allocated_size(entry.path)
                 total += size if size is not None else win32.round_to_cluster(st.st_size, cluster)
             else:
                 total += win32.round_to_cluster(st.st_size, cluster)
-    return SizeResult(total, partial, False)
+    return SizeResult(total, partial, False, logical)
