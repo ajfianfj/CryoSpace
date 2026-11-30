@@ -14,6 +14,7 @@ from cryospace.scanner import ScanReport
 # spec §4: install size × 1.1
 ROUND_TO = 100_000_000  # 0.1 GB
 REVERSIBLE_SYSTEM = ("hiberfil-reduced", "compact-os")
+MAX_PRETICK_TIER = 2  # never pre-tick permanent system items, shader caches or uninstalls
 
 
 @dataclass(frozen=True)
@@ -21,8 +22,10 @@ class RoomPlan:
     target: int
     free: int
     gap: int
-    suggested: list[str] = field(default_factory=list)
+    suggested: list[str] = field(default_factory=list)  # pre-ticked: safe and reversible
     covered: int = 0
+    # Also needed to close the gap, but permanent (system or uninstall): shown, never ticked.
+    recommended: list[str] = field(default_factory=list)
 
     @property
     def enough(self) -> bool:
@@ -38,10 +41,21 @@ def choose_drive(
     libraries: Sequence[Path], free: Callable[[str], int], system_drive: str = "C"
 ) -> str:
     """The Steam library drive with the most free space (system drive if no Steam)."""
-    drives = list(dict.fromkeys(steam.drive_letter(lib) for lib in libraries if lib.drive))
+    drives = usable_drives(libraries, free)
     if not drives:
         return system_drive
-    return max(drives, key=free)
+    return max(drives, key=lambda d: drives[d])
+
+
+def usable_drives(libraries: Sequence[Path], free: Callable[[str], int]) -> dict[str, int]:
+    """Library drive → free bytes, skipping drives that are unplugged or unreadable."""
+    out: dict[str, int] = {}
+    for drive in dict.fromkeys(steam.drive_letter(lib) for lib in libraries if lib.drive):
+        try:
+            out[drive] = free(drive)
+        except OSError:
+            continue
+    return out
 
 
 def _tier(item: ScanItem, defaults: set[str]) -> int:
@@ -80,10 +94,12 @@ def plan_room(report: ScanReport, target: int) -> RoomPlan:
         )
     )
     suggested: list[str] = []
+    recommended: list[str] = []
     covered = 0
     for item in candidates:
-        if covered >= gap and _tier(item, defaults) > 0:
+        tier = _tier(item, defaults)
+        if covered >= gap and tier > 0:
             break
-        suggested.append(item.id)
+        (suggested if tier <= MAX_PRETICK_TIER else recommended).append(item.id)
         covered += item.bytes or 0
-    return RoomPlan(target, free, gap, suggested, covered)
+    return RoomPlan(target, free, gap, suggested, covered, recommended)

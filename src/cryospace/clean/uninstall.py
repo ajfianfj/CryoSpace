@@ -88,7 +88,10 @@ def backup_saves(steam_root: Path, app_id: int, name: str, dest_root: Path) -> P
     folders = save_folders(steam_root, app_id)
     if not folders:
         return None
-    dest = dest_root / f"{_safe_name(name)}-{datetime.now():%Y%m%d-%H%M%S}"
+    base = f"{_safe_name(name)}-{app_id}-{datetime.now():%Y%m%d-%H%M%S}"
+    dest, n = dest_root / base, 2
+    while dest.exists():
+        dest, n = dest_root / f"{base}-{n}", n + 1
     for folder in folders:
         shutil.copytree(folder, dest / folder.parent.name, symlinks=True)
     return dest

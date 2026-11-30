@@ -33,6 +33,7 @@ def cloud_status(steam_root: Path, app_id: int) -> tuple[CloudStatus, int]:
     for folder in save_folders(steam_root, app_id):
         cache = folder / "remotecache.vdf"
         if not cache.is_file():
+            all_synced = False  # another Steam user's saves for this game aren't tracked
             continue
         try:
             data = vdf.parse(cache.read_text(encoding="utf-8", errors="replace"))

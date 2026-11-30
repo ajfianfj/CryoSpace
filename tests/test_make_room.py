@@ -74,9 +74,9 @@ def test_needs_reversible_system_before_permanent(make_ctx: MakeCtx) -> None:
 
 def test_needs_uninstall_last_largest_first(make_ctx: MakeCtx) -> None:
     plan = plan_room(_report(make_ctx, 50 * GB), 143 * GB)  # gap 93 G
-    assert plan.suggested[-1] == "uninstall-2"
-    assert "uninstall-1" not in plan.suggested
-    assert plan.suggested.index("restore-points") < plan.suggested.index("shader-nvidia")
+    assert plan.recommended[-1] == "uninstall-2"
+    assert "uninstall-1" not in plan.recommended
+    assert plan.recommended.index("restore-points") < plan.recommended.index("shader-nvidia")
     assert plan.enough
 
 

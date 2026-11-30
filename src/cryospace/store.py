@@ -6,6 +6,7 @@ the user to type the size instead.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import urllib.request
@@ -23,7 +24,7 @@ _APP_URL = re.compile(r"(?:store\.steampowered\.com/app/|steam://\w+/)(\d+)", re
 _SIZE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([mgt])b?\s*$", re.IGNORECASE)
 _STORAGE = re.compile(
     r"(?:Storage|Hard\s*Drive|Hard\s*Disk\s*Space|Disk\s*Space)\s*:?\s*(?:</strong>)?\s*"
-    r"(\d+(?:[.,]\d+)?)\s*(MB|GB|TB)",
+    r"(\d{1,3}(?:,\d{3})+|\d+(?:[.,]\d+)?)\s*(MB|GB|TB)",
     re.IGNORECASE,
 )
 
@@ -56,11 +57,16 @@ def parse_size(text: str) -> int | None:
 
 
 def parse_storage(html: str) -> int | None:
-    sizes = [
-        int(float(num.replace(",", ".")) * UNITS[unit.lower()])
-        for num, unit in _STORAGE.findall(html)
-    ]
-    return max(sizes) if sizes else None
+    sizes = [_number(num) * UNITS[unit.lower()] for num, unit in _STORAGE.findall(html)]
+    positive = [int(s) for s in sizes if s > 0]
+    return max(positive) if positive else None
+
+
+def _number(text: str) -> float:
+    """ "1,500" is a thousands separator; "1,5" is a decimal comma."""
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", text):
+        return float(text.replace(",", ""))
+    return float(text.replace(",", "."))
 
 
 def _default_opener(url: str, timeout: float) -> Any:
@@ -72,7 +78,7 @@ def _app_data(app_id: int, lang: str, opener: Opener) -> dict[str, Any] | None:
     try:
         with opener(API.format(app_id=app_id, lang=lang), TIMEOUT) as response:
             raw = json.loads(response.read().decode("utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return None
     entry = raw.get(str(app_id)) if isinstance(raw, dict) else None
     if not isinstance(entry, dict) or not entry.get("success"):

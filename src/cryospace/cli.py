@@ -25,7 +25,7 @@ from cryospace.clean.executor import RunResult
 from cryospace.clean.plan import CleanPlan, PlanItem, build_plan
 from cryospace.clean.uninstall import backup_saves, default_backup_root
 from cryospace.display import CATEGORY_NAMES, PERMANENT, gb, size_text
-from cryospace.make_room import choose_drive, plan_room, target_bytes
+from cryospace.make_room import choose_drive, plan_room, target_bytes, usable_drives
 from cryospace.model import Category, CommandRunner, ProcessCommandRunner, ScanContext, Text
 from cryospace.scanner import Scanner, ScanReport
 from cryospace.steam_cloud import CloudStatus, cloud_status
@@ -270,7 +270,11 @@ def cmd_clean(args: argparse.Namespace, drive: str, lang: str) -> int:
     )
     if backups is None:
         return 1
-    _backup(report, ctx, backups, lang)
+    failed = _backup(report, ctx, backups, lang)
+    if failed:
+        plan = build_plan(
+            report, [i.id for i in plan.items if i.id not in failed], ctx.steam_root, _profile()
+        )
     run = _run_clean(plan, report, ctx, lang)
     print(checklist.render_result(run, _titles(report), report.capacity.average_game_bytes, lang))
     return 2 if any(r.outcome is Outcome.FAILED for r in run.results) else 0
@@ -334,9 +338,13 @@ def _cloud_statuses(report: ScanReport, steam_root: Path | None) -> dict[str, Cl
     return out
 
 
-def _backup(report: ScanReport, ctx: ScanContext, ids: Sequence[str], lang: str) -> None:
+def _backup(report: ScanReport, ctx: ScanContext, ids: Sequence[str], lang: str) -> set[str]:
+    """Copy saves for ``ids``. Returns the ids whose backup FAILED: those games must not be
+    uninstalled, because the user asked for a backup first."""
     if ctx.steam_root is None:
-        return
+        return set(ids)
+    zh = lang == "zh"
+    failed: set[str] = set()
     titles = _titles(report)
     for item_id in ids:
         app_id = int(item_id.removeprefix("uninstall-"))
@@ -344,14 +352,16 @@ def _backup(report: ScanReport, ctx: ScanContext, ids: Sequence[str], lang: str)
         try:
             dest = backup_saves(ctx.steam_root, app_id, name, default_backup_root())
         except OSError as exc:
+            failed.add(item_id)
             print(
-                f"备份《{name}》失败：{exc}" if lang == "zh" else f"Backup of {name} failed: {exc}"
+                f"备份《{name}》失败（{exc}），这款游戏这次不卸载。"
+                if zh
+                else f"Backup of {name} failed ({exc}); it will not be uninstalled."
             )
             continue
         if dest is not None:
-            print(
-                f"已备份《{name}》的存档到：{dest}" if lang == "zh" else f"Saved {name} to: {dest}"
-            )
+            print(f"已备份《{name}》的存档到：{dest}" if zh else f"Saved {name} to: {dest}")
+    return failed
 
 
 def clean_selected(
@@ -373,8 +383,11 @@ def clean_selected(
         return None
     if not checklist.confirm(chosen, lang, input, print, require_y=require_y):
         return None
-    _backup(report, ctx, backups, lang)
-    plan = build_plan(report, selected, ctx.steam_root, _profile())
+    failed = _backup(report, ctx, backups, lang)
+    remaining = [i for i in selected if i not in failed]
+    if not remaining:
+        return None
+    plan = build_plan(report, remaining, ctx.steam_root, _profile())
     return _run_clean(plan, report, ctx, lang)
 
 
@@ -382,6 +395,7 @@ def _ask_requirement(game: str | None, lang: str) -> tuple[str, int] | None:
     """``(name, bytes)`` from a size like 130G, a store link or an app id."""
     zh = lang == "zh"
     text = game
+    sizes_only = False  # after a failed store lookup, "130" means 130 GB
     while True:
         if text is None or not text.strip():
             text = input(
@@ -391,10 +405,12 @@ def _ask_requirement(game: str | None, lang: str) -> tuple[str, int] | None:
             )
             if not text.strip():
                 return None
+        if sizes_only and text.strip().isdigit():
+            text = text.strip() + "G"
         size = parse_size(text)
         if size is not None:
             return (text.strip(), size)
-        app_id = parse_app_id(text)
+        app_id = None if sizes_only else parse_app_id(text)
         if app_id is not None:
             print("正在查询 Steam 商店……" if zh else "Asking the Steam store…", flush=True)
             info = fetch_requirement(app_id)
@@ -405,6 +421,7 @@ def _ask_requirement(game: str | None, lang: str) -> tuple[str, int] | None:
                 if zh
                 else "Could not get the size from Steam; type it, e.g. 130G."
             )
+            sizes_only = True
         else:
             print("没看懂，请输入链接、编号或大小。" if zh else "Not understood.")
         text = None
@@ -419,11 +436,26 @@ def make_room_flow(game: str | None, drive: str | None, lang: str) -> RunResult 
     root = steam.find_steam_root()
     if drive is None:
         libraries = steam.load_library_paths(root) if root else []
+        free = usable_drives(libraries, lambda d: shutil.disk_usage(f"{d}:\\").free)
         drive = choose_drive(
             libraries,
-            lambda d: shutil.disk_usage(f"{d}:\\").free,
+            lambda d: free.get(d, 0),
             os.environ.get("SYSTEMDRIVE", "C:")[:1].upper(),
         )
+        if len(free) > 1:
+            options = "、".join(f"{d}（剩 {gb(f)}）" for d, f in free.items())
+            answer = (
+                input(
+                    f"要在哪个盘腾地方？可选 {options}，回车 = {drive}："
+                    if zh
+                    else f"Which drive? {', '.join(free)} (Enter = {drive}): "
+                )
+                .strip()
+                .rstrip(":")
+                .upper()
+            )
+            if answer in free:
+                drive = answer
     ctx, report = _scan(drive, False, lang)
     target = target_bytes(required)
     room = plan_room(report, target)
@@ -446,6 +478,14 @@ def make_room_flow(game: str | None, drive: str | None, lang: str) -> RunResult 
             f"就算全部清理也只能腾出 {gb(room.covered)}，还是不够。"
             if zh
             else f"Even everything frees only {gb(room.covered)}; not enough."
+        )
+    if room.recommended:
+        titles = _titles(report)
+        names = "、".join(titles[i].for_lang(lang) for i in room.recommended)
+        print(
+            f"只靠已勾选的还不够，还需要你自己决定要不要勾这些（都是永久的）：{names}"
+            if zh
+            else f"Ticked items aren't enough; you may also tick (all permanent): {names}"
         )
     selected = checklist.select(
         report, lang, input, print, preselect=room.suggested, need_bytes=room.gap
