@@ -1,5 +1,5 @@
 {
-  "_comment": "Folders (relative to Program Files / Local/Programs) never counted for software compression: browsers and chat apps that update themselves constantly, anti-cheat and security drivers, GPU drivers, shared runtimes, and game launchers whose libraries hold games (handled separately).",
+  "_comment": "Folders (relative to Program Files / Local/Programs) never counted for software compression: browsers and chat apps that update themselves constantly, anti-cheat and security drivers, GPU drivers, shared runtimes, and game launchers whose libraries hold games (handled separately). Also Windows' own components that live in Program Files.",
   "patterns": [
     "Microsoft/Edge*",
     "Google/Chrome",
@@ -25,6 +25,13 @@
     "Riot Games",
     "EA Games",
     "Ubisoft*",
-    "GOG Galaxy"
+    "GOG Galaxy",
+    "Windows *",
+    "WindowsPowerShell",
+    "Internet Explorer",
+    "ModifiableWindowsApps",
+    "Uninstall Information",
+    "Microsoft.NET",
+    "Reference Assemblies"
   ]
 }

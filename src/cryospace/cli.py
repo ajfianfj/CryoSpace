@@ -379,12 +379,18 @@ def protection_status_lines(lang: str) -> list[str]:
         return [
             "每天检查：" + ("已开启" if tasks[task.DAILY] else "未开启（cryospace protect on）"),
             "空间紧张时每小时检查：" + ("正在进行" if tasks[task.HOURLY] else "未进行"),
-            "救急空间（1G）：" + ("已就位" if has_space else "未建立（剩余空间不足时不会建立）"),
+            "救急空间（1G）："
+            + (
+                "已就位"
+                if has_space
+                else "未建立（运行 cryospace protect on 建立；剩余空间不足时不会建立）"
+            ),
         ]
     return [
         "Daily check: " + ("on" if tasks[task.DAILY] else "off (cryospace protect on)"),
         "Hourly check while space is low: " + ("running" if tasks[task.HOURLY] else "not running"),
-        "Emergency space (1 GB): " + ("in place" if has_space else "not created (not enough room)"),
+        "Emergency space (1 GB): "
+        + ("in place" if has_space else "not created (run cryospace protect on; needs free room)"),
     ]
 
 

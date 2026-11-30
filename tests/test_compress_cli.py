@@ -165,3 +165,38 @@ def test_compress_software_dry_run_lists_folders(
     assert cli.main(["compress", "--software", "--dry-run", "--lang", "zh"]) == 0
     assert str(folder) in capsys.readouterr().out
     assert wof.file_algo(folder / "core.dll") is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Windows Mail",
+        "Windows NT",
+        "Windows Media Player",
+        "Windows Photo Viewer",
+        "Windows Sidebar",
+        "WindowsPowerShell",
+        "Internet Explorer",
+        "ModifiableWindowsApps",
+        "Uninstall Information",
+        "Microsoft.NET",
+        "Reference Assemblies",
+    ],
+)
+def test_windows_components_in_program_files_are_never_compressed(name: str) -> None:
+    from cryospace.sources.software import SoftwareCompressionEstimateSource
+
+    assert SoftwareCompressionEstimateSource.load_default().is_excluded(name)
+
+
+def test_status_explains_missing_emergency_space(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from cryospace.guard import task
+
+    monkeypatch.setattr(
+        task, "installed", lambda runner=None: {task.DAILY: False, task.HOURLY: False}
+    )
+    assert cli.main(["status", "--lang", "zh"]) == 0
+    out = capsys.readouterr().out
+    assert "protect on" in out.split("救急空间")[1]
