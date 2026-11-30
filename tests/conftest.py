@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # GUI tests never open windows
 import tempfile as _tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field

@@ -14,10 +14,14 @@ classifiers = ["Operating System :: Microsoft :: Windows", "Programming Language
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+gui = ["PySide6>=6.7"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "pytest-qt>=4.4", "Pillow>=10"]
 
 [project.scripts]
 cryospace = "cryospace.cli:main"
+
+[project.gui-scripts]
+cryospace-gui = "cryospace.gui.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
