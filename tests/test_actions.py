@@ -48,6 +48,7 @@ def make_env(**overrides: Any) -> ExecEnv:
         "steam_running": lambda: False,
         "registry": FakeRegistry(),
         "profile": None,
+        "sleep": lambda seconds: None,
     }
     values.update(overrides)
     return ExecEnv(**values)
@@ -208,7 +209,7 @@ def test_suffixed_ids_map_to_base_action() -> None:
     assert isinstance(action_for("steam-downloading-c"), actions.SteamFileCleanAction)
 
 
-@pytest.mark.parametrize("item_id", ["compress-software", "uninstall-289070", "bogus"])
+@pytest.mark.parametrize("item_id", ["compress-software", "uninstall-abc", "bogus"])
 def test_not_available_items_have_no_action(item_id: str) -> None:
     assert action_for(item_id) is None
 

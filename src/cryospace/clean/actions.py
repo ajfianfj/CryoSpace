@@ -14,6 +14,7 @@ Security notes (phase-2 review):
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -127,6 +128,16 @@ class WinRegistry:
             return names
 
 
+def _open_url(url: str) -> None:
+    import os
+
+    os.startfile(url)  # Windows only
+
+
+def _wait_enter(prompt: Text) -> None:
+    input(prompt.zh + " / " + prompt.en)
+
+
 @dataclass
 class ExecEnv:
     runner: CommandRunner
@@ -139,6 +150,9 @@ class ExecEnv:
     registry: Registry
     profile: Path | None
     remove_restore_point: Callable[[int], bool] = field(default=win32.remove_restore_point)
+    open_url: Callable[[str], None] = field(default=_open_url)
+    wait_user: Callable[[Text], None] = field(default=_wait_enter)
+    sleep: Callable[[float], None] = field(default=time.sleep)
 
     def steam_libraries(self) -> list[Path]:
         return steam.load_library_paths(self.steam_root) if self.steam_root else []
@@ -391,6 +405,10 @@ def action_for(item_id: str) -> Action | None:
     """The action for a checklist item, or ``None`` if it can't be done in this version."""
     if item_id == "windows-old":
         return WindowsOldAction()
+    if item_id.startswith("uninstall-") and item_id.removeprefix("uninstall-").isdigit():
+        from cryospace.clean.uninstall import UninstallAction
+
+        return UninstallAction()
     if item_id in _ACTIONS:
         return _ACTIONS[item_id]
     for prefix, make in _PREFIXED.items():
