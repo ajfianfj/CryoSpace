@@ -9,6 +9,12 @@ $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 $py = Join-Path $root ".venv\Scripts\python.exe"
 $version = & $py -c "import cryospace; print(cryospace.__version__)"
+# A running copy keeps its files locked: deleting the old folder would stop halfway and
+# leave it broken. Check before touching anything.
+$out = Join-Path $root "release\CryoSpace-$version"
+$running = Get-Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($out, [StringComparison]::OrdinalIgnoreCase) }
+if ($running) { throw "CryoSpace is running from $out - close it first, then build again" }
 $env:QT_QPA_PLATFORM = "offscreen"
 & $py -m pytest -q -p no:cacheprovider
 if ($LASTEXITCODE -ne 0) { throw "tests failed" }
