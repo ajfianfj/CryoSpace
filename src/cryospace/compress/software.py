@@ -95,6 +95,7 @@ def compress_program(
     *,
     now: datetime | None = None,
     bench_fn: BenchFn = bench.bench,
+    key: str | None = None,
 ) -> TargetResult:
     if mode == "never":
         return TargetResult(folder, "skipped_never")
@@ -111,7 +112,7 @@ def compress_program(
             )
         except (bench.NotEnoughSpace, OSError):
             algo = Algo.XPRESS16K
-    key = soft_key(folder)
+    key = key or soft_key(folder)
     result = record_and_compress(key, folder, algo, state, now)
     if result.refused:
         return TargetResult(folder, "refused", detail=result.refused)

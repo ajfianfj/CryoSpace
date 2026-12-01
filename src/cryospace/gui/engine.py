@@ -152,6 +152,7 @@ def real_compress_services() -> CompressServices:
         state=_state,
         compress_all=_compress_all,
         decompress=_decompress,
+        check_folder=_check_folder,
     )
 
 
@@ -170,20 +171,15 @@ def _state() -> State:
     return State.load()
 
 
-def _compress_all(progress: Callable[[str], None]) -> list[str]:
-    """Programs through the elevated plan (Program Files needs admin), then each Steam game
-    in-process with its own benchmark — the same as `cryospace compress`."""
+def _compress_software(progress: Callable[[str], None], lang: str) -> list[str]:
+    """Programs go through the elevated plan (Program Files needs admin)."""
     from datetime import UTC, datetime
 
-    from cryospace import checklist, cli, win32
+    from cryospace import checklist, cli
     from cryospace.clean import executor
     from cryospace.clean.plan import CleanPlan, PlanItem
-    from cryospace.compress import games
     from cryospace.display import gb
-    from cryospace.settings import Settings
 
-    lang = app_language()
-    lines: list[str] = []
     title = Text("压缩已安装的软件", "Compress installed software")
     root = steam.find_steam_root()
     plan = CleanPlan(
@@ -195,28 +191,104 @@ def _compress_all(progress: Callable[[str], None]) -> list[str]:
     )
     progress(title.for_lang(lang) + "…")
     run = executor.run_plan(plan, cli.env_for_plan(plan, cli.is_admin()), cli.launcher)
+    lines = []
     for r in run.results:
         freed = f" {gb(r.freed_bytes)}" if r.freed_bytes else ""
         line = f"{title.for_lang(lang)}: {checklist.OUTCOME_TEXT[r.outcome].for_lang(lang)}{freed}"
         lines.append(line)
         progress(line)
-    settings, state = Settings.load(), State.load()
-    running = win32.running_exe_paths()
-    for game in _games():
-        progress(f"{game.name}…")
-        result = games.compress_game(
-            game, settings.mode_for(games.game_key(game.app_id)), state, running
-        )
-        line = cli.target_line(game.name, result, lang)
-        lines.append(line)
-        progress(line)
     return lines
 
 
-def _decompress(key: str) -> TargetResult | None:
-    from cryospace.compress import software
+def _compress_game(game: steam.SteamGame, progress: Callable[[str], None], lang: str) -> str:
+    from cryospace import cli, win32
+    from cryospace.compress import games
+    from cryospace.settings import Settings
 
-    return software.decompress_target(key, State.load())
+    progress(f"{game.name}…")
+    mode = Settings.load().mode_for(games.game_key(game.app_id))
+    result = games.compress_game(game, mode, State.load(), win32.running_exe_paths())
+    line = cli.target_line(game.name, result, lang)
+    progress(line)
+    return line
+
+
+def _extra_folders() -> list[Path]:
+    from cryospace.settings import Settings
+
+    return [Path(f) for f in Settings.load().extra_folders]
+
+
+def _taken(but: Path | None = None) -> list[Path]:
+    """Every folder already in the compression list (programs, games, added folders)."""
+    found = [*_programs(), *(g.install_path for g in _games()), *_extra_folders()]
+    return [f for f in found if but is None or f != but]
+
+
+def _compress_folder(folder: Path, progress: Callable[[str], None], lang: str) -> str:
+    from cryospace import cli, win32
+    from cryospace.compress import folders
+    from cryospace.settings import Settings
+
+    progress(f"{folder}…")
+    [result] = folders.compress_folders(
+        [folder],
+        Settings.load().mode_for,
+        State.load(),
+        win32.running_exe_paths(),
+        lambda f: folders.refusal_here(f, _taken(but=f)),
+    )
+    line = cli.target_line(str(folder), result, lang)
+    progress(line)
+    return line
+
+
+def _compress_all(progress: Callable[[str], None]) -> list[str]:
+    """One-click compression: programs, every Steam game (each benchmarked first), then the
+    folders the user added. Whatever is on the "do not compress" list is skipped."""
+    lang = app_language()
+    lines = _compress_software(progress, lang)
+    lines += [_compress_game(game, progress, lang) for game in _games()]
+    lines += [_compress_folder(folder, progress, lang) for folder in _extra_folders()]
+    return lines
+
+
+def _free(drive: str) -> int:
+    return shutil.disk_usage(f"{drive}:\\").free
+
+
+def _make_room(drive: str, need: int, progress: Callable[[str], None]) -> None:
+    """Compress what isn't compressed yet on ``drive`` until ``need`` bytes are free."""
+    from cryospace.compress import room
+    from cryospace.settings import Settings
+
+    lang = app_language()
+    candidates = room.room_candidates(
+        drive, Settings.load(), State.load(), _extra_folders(), _games(), _programs()
+    )
+    software_done = False
+    for c in candidates:
+        if _free(drive) >= need:
+            return
+        if c.kind == "folder":
+            _compress_folder(c.path, progress, lang)
+        elif c.kind == "game" and c.game is not None:
+            _compress_game(c.game, progress, lang)
+        elif c.kind == "software" and not software_done:
+            _compress_software(progress, lang)  # one admin prompt covers every program
+            software_done = True
+
+
+def _decompress(key: str, progress: Callable[[str], None]) -> TargetResult | None:
+    from cryospace.compress import room
+
+    return room.decompress_making_room(key, State.load, _free, _make_room, progress, app_language())
+
+
+def _check_folder(folder: Path, taken: list[Path]) -> Text | None:
+    from cryospace.compress.folders import refusal_here
+
+    return refusal_here(folder, taken)
 
 
 def real_protection_services(lang: str) -> ProtectionServices:

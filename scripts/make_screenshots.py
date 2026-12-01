@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+# Settings and records go to a throw-away folder, never the real ones.
+os.environ["LOCALAPPDATA"] = tempfile.mkdtemp(prefix="cryospace-shots-")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
@@ -30,6 +33,7 @@ from cryospace.gui.pages.compress import CompressServices
 from cryospace.gui.shell import Shell
 from cryospace.model import Category, CommandResult, ScanContext, ScanItem, Status, Text
 from cryospace.scanner import DriveSummary, Scanner, ScanReport
+from cryospace.settings import Settings
 
 GB = 1_000_000_000
 OUT = Path(__file__).resolve().parent.parent / "docs" / "images"
@@ -239,7 +243,7 @@ def example_compress() -> CompressServices:
         ],
         state=lambda: state,
         compress_all=lambda progress: [],
-        decompress=lambda key: None,
+        decompress=lambda key, progress: None,
     )
 
 
@@ -301,6 +305,10 @@ def shoot(app: QApplication, lang: str, dark: bool) -> list[Path]:
     shell._cleaned(run, report)
     save("result")
     shell.window.home()
+    settings = Settings.load()
+    settings.extra_folders = [r"D:\Photos\2019"]
+    settings.overrides = {"game:2": "never"}
+    settings.save()
     shell.open_compress()
     save("compress")
     shell.window.close()

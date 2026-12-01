@@ -30,6 +30,7 @@ class Settings:
     protect_asked: bool = False
     language: str = "auto"  # auto | zh | en
     onboarded: bool = False
+    extra_folders: list[str] = field(default_factory=list)  # added to one-click compression
     path: Path = field(default_factory=default_path, repr=False, compare=False)
 
     @staticmethod
@@ -56,6 +57,9 @@ class Settings:
             s.language = raw["language"]
         if isinstance(raw.get("onboarded"), bool):
             s.onboarded = raw["onboarded"]
+        extra = raw.get("extra_folders")
+        if isinstance(extra, list) and all(isinstance(x, str) for x in extra):
+            s.extra_folders = list(extra)
         return s
 
     def save(self) -> bool:
@@ -66,6 +70,7 @@ class Settings:
             "protect_asked": self.protect_asked,
             "language": self.language,
             "onboarded": self.onboarded,
+            "extra_folders": self.extra_folders,
         }
         tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.{secrets.token_hex(3)}.tmp")
         try:

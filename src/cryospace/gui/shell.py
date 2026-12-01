@@ -179,6 +179,7 @@ class Shell(QObject):
     def open_compress(self) -> None:
         services = self.compress_services or real_compress_services()
         page = CompressPage(self.lang, services)
+        page.clean_requested.connect(self.open_checklist)
         self.window.add_page("compress", page)
         page.reload()
         self.window.navigate("compress", tr(strings.COMPRESS, self.lang))
