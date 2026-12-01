@@ -25,6 +25,15 @@ _GetDiskFreeSpaceW = _kernel32.GetDiskFreeSpaceW
 _GetDiskFreeSpaceW.argtypes = [wintypes.LPCWSTR] + [ctypes.POINTER(wintypes.DWORD)] * 4
 _GetDiskFreeSpaceW.restype = wintypes.BOOL
 
+_GetLogicalDrives = _kernel32.GetLogicalDrives
+_GetLogicalDrives.argtypes = []
+_GetLogicalDrives.restype = wintypes.DWORD
+
+_GetDriveTypeW = _kernel32.GetDriveTypeW
+_GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+_GetDriveTypeW.restype = wintypes.UINT
+
+_DRIVE_FIXED = 3
 _INVALID_FILE_SIZE = 0xFFFFFFFF
 _DEFAULT_CLUSTER = 4096
 
@@ -67,6 +76,13 @@ def allocated_size(path: Path | str) -> int | None:
     if low == _INVALID_FILE_SIZE and ctypes.get_last_error() != 0:
         return None
     return round_to_cluster((high.value << 32) | low, cluster_size(path))
+
+
+def fixed_drives() -> list[str]:
+    """Letters of the local hard drives (no USB sticks, CD drives or network shares)."""
+    mask = _GetLogicalDrives()
+    letters = [chr(ord("A") + i) for i in range(26) if mask & (1 << i)]
+    return [x for x in letters if _GetDriveTypeW(f"{x}:\\") == _DRIVE_FIXED]
 
 
 def is_admin() -> bool:

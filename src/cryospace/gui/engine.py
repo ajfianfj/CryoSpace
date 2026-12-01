@@ -115,16 +115,15 @@ def _scan(drive: str) -> tuple[ScanContext, ScanReport]:
 
 
 def _drives() -> list[str]:
-    """The system drive plus every drive with a Steam library, if present."""
-    from cryospace import steam
+    """Every local hard drive, plus the system drive and any drive with a Steam library."""
+    from cryospace import steam, win32
 
-    system = os.environ.get("SYSTEMDRIVE", "C:")[:1].upper()
-    found = [system]
+    found = {os.environ.get("SYSTEMDRIVE", "C:")[:1].upper(), *win32.fixed_drives()}
     root = steam.find_steam_root()
     for lib in steam.load_library_paths(root) if root else []:
         letter = steam.drive_letter(lib)
-        if letter and letter not in found and os.path.exists(f"{letter}:\\"):
-            found.append(letter)
+        if letter and os.path.exists(f"{letter}:\\"):
+            found.add(letter)
     return sorted(found)
 
 
