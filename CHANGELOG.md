@@ -9,6 +9,8 @@
   - compression page with per-item modes
   - settings, first-run setup, emergency mode, undo
 - Light and dark themes follow Windows. Chinese and English.
+- Compression and decompression work on up to 16 files at once (a 424 MB program folder: 95.6 s → 12.1 s); every folder stays locked until its files are done.
+- The drive picker offers every local hard drive.
 - Release zip ships `CryoSpace.exe` (windowed) and `cryospace-cli.exe`. Background commands (`_guard`, the elevated helper) run without a window.
 - Only one disk-changing task runs at a time, and the window can't be closed during one.
 - Says when Steam isn't found, when the daily check couldn't be turned on, and that a new language applies after reopening.

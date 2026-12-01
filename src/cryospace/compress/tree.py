@@ -10,8 +10,10 @@ from __future__ import annotations
 import os
 import stat
 from collections.abc import Callable, Collection
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from cryospace import win32, wof
 from cryospace.wof import Algo, FileOutcome
@@ -73,6 +75,10 @@ class TreeResult:
 
 Progress = Callable[[int], None]
 
+# Files worked on at once. Measured on a copy of a 424 MB program folder (9593 files) on
+# an SSD: one at a time 95.6 s, 4 at once 25.0 s, 8 at once 17.1 s, 16 at once 13.9 s.
+WORKERS = max(2, min(16, os.cpu_count() or 2))
+
 
 def _refusal(root: Path) -> str | None:
     if not root.is_dir():
@@ -92,35 +98,84 @@ def _refusal(root: Path) -> str | None:
     return None
 
 
-def _walk(path: str, visit: Callable[[str, os.stat_result], None]) -> None:
+class _Done(NamedTuple):
+    path: str
+    kind: str  # a TreeResult counter name, or "untouched"
+    before: int
+    after: int
+
+
+def _walk(path: str, found: Callable[[str, os.stat_result], None], held: list[int]) -> None:
+    """Find every file. Each folder is opened without delete/rename sharing and stays open
+    (in ``held``) until the caller has finished with all the files, so no folder can be
+    swapped for a junction while files in it are still being worked on."""
     handle = win32.lock_directory(path)
     if handle is None:
         return
+    held.append(handle)
     try:
+        entries = list(os.scandir(path))
+    except OSError:
+        return
+    for entry in entries:
         try:
-            entries = list(os.scandir(path))
+            st = entry.stat(follow_symlinks=False)
         except OSError:
-            return
-        for entry in entries:
-            try:
-                st = entry.stat(follow_symlinks=False)
-            except OSError:
-                continue
-            if st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and entry.is_dir(
-                follow_symlinks=False
-            ):
-                continue
-            if entry.is_dir(follow_symlinks=False):
-                _walk(entry.path, visit)
-            elif not entry.is_symlink():
-                visit(entry.path, st)
+            continue
+        if st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and entry.is_dir(
+            follow_symlinks=False
+        ):
+            continue
+        if entry.is_dir(follow_symlinks=False):
+            _walk(entry.path, found, held)
+        elif not entry.is_symlink():
+            found(entry.path, st)
+
+
+def _each_file(
+    root: str, work: Callable[[str, os.stat_result], _Done], done: Callable[[_Done], None]
+) -> None:
+    """Run ``work`` on every file under ``root``, ``WORKERS`` files at a time (Windows
+    compresses each file on the calling thread, so one at a time leaves the other cores
+    idle). ``done`` sees the results in walk order, on the caller's thread."""
+    held: list[int] = []
+    pool = ThreadPoolExecutor(max_workers=WORKERS)
+    try:
+        futures: list[Future[_Done]] = []
+        _walk(root, lambda path, st: futures.append(pool.submit(work, path, st)), held)
+        for future in futures:
+            done(future.result())
     finally:
-        win32.close_handle(handle)
+        pool.shutdown(wait=True, cancel_futures=True)  # no file is still being worked on
+        for handle in held:
+            win32.close_handle(handle)
 
 
 def _size(path: str, st: os.stat_result) -> int:
     size = win32.allocated_size(path)
     return size if size is not None else st.st_size
+
+
+_OUTCOME_KIND = {
+    FileOutcome.COMPRESSED: "compressed",
+    FileOutcome.NOT_BENEFICIAL: "kept",
+    FileOutcome.IN_USE: "skipped_in_use",
+    FileOutcome.READ_ONLY: "skipped_readonly",
+}
+
+
+def _compress_one(path: str, st: os.stat_result, algo: Algo, recompress: bool) -> _Done:
+    before = _size(path, st)
+    current = wof.file_algo(path)
+    if os.path.splitext(path)[1].lower() in SKIP_EXTENSIONS:
+        return _Done(path, "skipped_ext", before, before)
+    if current is algo or (current is not None and not recompress):
+        return _Done(path, "already", before, before)
+    if _links(path) > 1:
+        return _Done(path, "skipped_links", before, before)
+    outcome = wof.compress_file(path, algo)
+    kind = _OUTCOME_KIND.get(outcome, "errors")
+    return _Done(path, kind, before, _size(path, st) if kind == "compressed" else before)
 
 
 def compress_tree(
@@ -141,36 +196,19 @@ def compress_tree(
     if result.refused:
         return result
 
-    def visit(path: str, st: os.stat_result) -> None:
+    def done(d: _Done) -> None:
         result.files += 1
-        before = _size(path, st)
-        result.before += before
-        outcome: FileOutcome | None = None
-        current = wof.file_algo(path)
-        if os.path.splitext(path)[1].lower() in SKIP_EXTENSIONS:
-            result.skipped_ext += 1
-        elif current is algo or (current is not None and not recompress):
-            result.already += 1
-        elif _links(path) > 1:
-            result.skipped_links += 1
-        else:
-            outcome = wof.compress_file(path, algo)
-            if outcome is FileOutcome.COMPRESSED:
-                result.compressed += 1
-                result.compressed_paths.append(path)
-            elif outcome is FileOutcome.NOT_BENEFICIAL:
-                result.kept += 1
-            elif outcome is FileOutcome.IN_USE:
-                result.skipped_in_use += 1
-            elif outcome is FileOutcome.READ_ONLY:
-                result.skipped_readonly += 1
-            else:
-                result.errors += 1
-        result.after += _size(path, st) if outcome is FileOutcome.COMPRESSED else before
+        result.before += d.before
+        result.after += d.after
+        setattr(result, d.kind, getattr(result, d.kind) + 1)
+        if d.kind == "compressed":
+            result.compressed_paths.append(d.path)
         if on_progress:
             on_progress(result.files)
 
-    _walk(win32.long_path(root), visit)
+    _each_file(
+        win32.long_path(root), lambda path, st: _compress_one(path, st, algo, recompress), done
+    )
     return result
 
 
@@ -179,6 +217,15 @@ def _links(path: str) -> int:
         return os.stat(path).st_nlink
     except OSError:
         return 2  # can't tell: treat as shared
+
+
+def _decompress_one(path: str, st: os.stat_result, only: Collection[str] | None) -> _Done:
+    before = _size(path, st)
+    if (only is None or path in only) and wof.file_algo(path) is not None:
+        if wof.decompress_file(path):
+            return _Done(path, "untouched", before, _size(path, st))
+        return _Done(path, "errors", before, before)
+    return _Done(path, "untouched", before, before)
 
 
 def decompress_tree(
@@ -193,20 +240,14 @@ def decompress_tree(
     if result.refused:
         return result
 
-    def visit(path: str, st: os.stat_result) -> None:
+    def done(d: _Done) -> None:
         result.files += 1
-        before = _size(path, st)
-        result.before += before
-        if (only is None or path in only) and wof.file_algo(path) is not None:
-            if wof.decompress_file(path):
-                result.after += _size(path, st)
-            else:
-                result.errors += 1
-                result.after += before
-        else:
-            result.after += before
+        result.before += d.before
+        result.after += d.after
+        if d.kind == "errors":
+            result.errors += 1
         if on_progress:
             on_progress(result.files)
 
-    _walk(win32.long_path(root), visit)
+    _each_file(win32.long_path(root), lambda path, st: _decompress_one(path, st, only), done)
     return result
