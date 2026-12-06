@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 from collections.abc import Callable
 from typing import Any
@@ -10,8 +11,10 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QMessageBox
 
 from cryospace.clean.executor import RunResult
+from cryospace.compress.scope import merge_results
 from cryospace.display import gb
 from cryospace.gui import strings, worker
+from cryospace.gui.dialogs.compress_scope import CompressScopeDialog
 from cryospace.gui.dialogs.confirm import ConfirmDialog
 from cryospace.gui.dialogs.make_room import MakeRoomDialog
 from cryospace.gui.dialogs.onboarding import OnboardingDialog
@@ -74,7 +77,9 @@ class Shell(QObject):
         self.show_info: Callable[[str], None] = self._show_info
         self.make_room_factory: Callable[..., Any] = MakeRoomDialog
         self.compress_services: CompressServices | None = None
+        self.scope_factory: Callable[..., Any] = CompressScopeDialog
         self._checklist_after_scan = False
+        self._reload_checklist = False
         self.protection_services: ProtectionServices | None = None
         self.emergency_steps: list[EmergencyStep] | None = None
         self.onboarding_factory: Callable[..., Any] = OnboardingDialog
@@ -96,6 +101,7 @@ class Shell(QObject):
         self.home.settings_clicked.connect(self.open_settings)
         self.home.emergency_clicked.connect(self.open_emergency)
         self.checklist.run_requested.connect(self.start_clean)
+        self.checklist.scope_requested.connect(self.open_scope)
         self.result.home_clicked.connect(self.back_home)
 
     # --- scanning ----------------------------------------------------------------------
@@ -121,12 +127,18 @@ class Shell(QObject):
         self.home.set_busy(False)
         steam_found = self.ctx.steam_root is not None
         self.home.show_report(self.report, drives, system_free, steam_found)
+        if self._reload_checklist:
+            self._reload_checklist = False
+            self.checklist.reload(self.report)
         if self._checklist_after_scan:
             self._checklist_after_scan = False
             self.open_checklist(preselect=[], title=strings.EMERGENCY_BUTTON)
 
     def _scan_failed(self, message: str) -> None:
         self.home.set_busy(False)
+        if self._reload_checklist and self.report is not None:
+            self._reload_checklist = False
+            self.checklist.reload(self.report)
         self.home.progress_label.setText(tr(strings.FAILED, self.lang) + message)
         self.home.progress_label.setVisible(True)
 
@@ -143,6 +155,19 @@ class Shell(QObject):
             return
         self.checklist.load(self.report, preselect, need_bytes, recommended or [])
         self.window.navigate("checklist", tr(title, self.lang))
+
+    def open_scope(self) -> None:
+        """The checklist's "choose what not to compress": afterwards the drive is scanned
+        again, because the estimate and the counts depend on the list."""
+        if self.drive is None or worker.exclusive_running():
+            return
+        services = self.compress_services or real_compress_services()
+        dialog = self.scope_factory(self.lang, self.drive, services, self.window)
+        if dialog.exec() != 1 or not dialog.changed:
+            return
+        self._reload_checklist = True
+        self.checklist.set_rescanning()
+        self.scan(self.drive)
 
     def _protection(self) -> ProtectionServices:
         return self.protection_services or real_protection_services(self.lang)
@@ -242,6 +267,7 @@ class Shell(QObject):
         worker.end_exclusive()
         self.home.set_busy(False)
         titles = {i.id: i.title for i in report.items}
+        run = dataclasses.replace(run, results=merge_results(run.results))
         self.result.show_result(run, titles, report.capacity.average_game_bytes)
         self.window.navigate("result", tr(strings.RESULT_TITLE, self.lang))
 

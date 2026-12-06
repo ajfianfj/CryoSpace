@@ -72,6 +72,8 @@ RUN = Text("清理已勾选的项目", "Clean ticked items")
 PERMANENT = Text("[永久]", "[permanent]")
 OTHER_DRIVE = Text("腾出的是 {drive} 盘空间", "frees drive {drive}")
 LATER = Text("下一版本提供", "coming later")
+COMPRESS_SCOPE = Text("选择不压缩的（白名单）…", "Choose what not to compress…")
+RESCANNING = Text("白名单改了，正在重新估算……", "The list changed; estimating again…")
 RECOMMENDED = Text(
     "只靠已勾选的还不够，还需要你自己决定要不要勾这些（都是永久的）：{names}",
     "Ticked items aren't enough; you may also tick these (all permanent): {names}",

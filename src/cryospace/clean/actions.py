@@ -20,12 +20,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from cryospace import steam, vdf, win32
 from cryospace.clean.files import delete_old_files
 from cryospace.clean.plan import PlanItem
-from cryospace.model import CommandRunner, Text
+from cryospace.model import CommandRunner, ScanContext, Text
+
+if TYPE_CHECKING:
+    from cryospace.compress.scope import DriveScope
 
 
 class Outcome(Enum):
@@ -377,31 +380,51 @@ def data_dir(env: ExecEnv) -> Path:
     return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CryoSpace"
 
 
-def software_folders(env: ExecEnv) -> list[Path]:
-    """The program folders to compress, derived here from the exclusion rules — never taken
-    from the plan, so a tampered plan can't point an elevated copy elsewhere."""
+def _scan_ctx(env: ExecEnv) -> ScanContext:
+    """The scan's view of this machine for the user the plan belongs to."""
     import os
-
-    from cryospace.model import ScanContext
-    from cryospace.sources.software import SoftwareCompressionEstimateSource
 
     local = str(data_dir(env).parent)
     scan_env = {k: v for k in ("PROGRAMFILES", "PROGRAMFILES(X86)") if (v := os.environ.get(k))}
     scan_env["LOCALAPPDATA"] = local
     scan_env["SYSTEMDRIVE"] = f"{env.system_drive}:"
-    ctx = ScanContext(
+    return ScanContext(
         drive=env.system_drive,
         env=scan_env,
         is_elevated=env.is_elevated,
         runner=env.runner,
         steam_root=env.steam_root,
     )
+
+
+def software_folders(env: ExecEnv) -> list[Path]:
+    """The program folders to compress, derived here from the exclusion rules — never taken
+    from the plan, so a tampered plan can't point an elevated copy elsewhere."""
+    from cryospace.sources.software import SoftwareCompressionEstimateSource
+
     steam_root = str(env.steam_root).lower() if env.steam_root else None
     return [
         f
-        for f in SoftwareCompressionEstimateSource.load_default().program_folders(ctx)
+        for f in SoftwareCompressionEstimateSource.load_default().program_folders(_scan_ctx(env))
         if str(f).lower() != steam_root
     ]
+
+
+def drive_scope(drive: str, env: ExecEnv) -> DriveScope:
+    """What one-click compression covers on ``drive`` without admin rights: derived here,
+    never taken from the plan."""
+    from cryospace.compress import scope
+    from cryospace.settings import Settings
+    from cryospace.sources.software import SoftwareCompressionEstimateSource
+
+    settings = Settings.load(data_dir(env) / "settings.json")
+    source = SoftwareCompressionEstimateSource.load_default()
+    return scope.drive_scope(
+        drive,
+        source.other_drive_folders(drive, _scan_ctx(env)),
+        steam.load_games(env.steam_root) if env.steam_root else [],
+        settings.extra_folders,
+    )
 
 
 class CompressSoftwareAction:
@@ -447,6 +470,60 @@ class CompressSoftwareAction:
         return ActionResult(item.id, Outcome.DONE, saved)
 
 
+class CompressDriveAction:
+    """One-click compression of one drive (``compress-drive-<letter>``): its Steam games,
+    the folders the user added there, and programs in that drive's own Program Files.
+    Runs without admin rights; the system drive's program folders are ``compress-software``.
+    """
+
+    needs_admin = False
+
+    def run(self, item: PlanItem, env: ExecEnv) -> ActionResult:
+        from cryospace.compress import scope
+        from cryospace.compress.folders import refusal_here
+        from cryospace.compress.state import State
+        from cryospace.settings import Settings
+
+        drive = scope.drive_of_item(item.id)
+        if drive is None:
+            return ActionResult(item.id, Outcome.FAILED, None, Text("未知的盘", "unknown drive"))
+        folder = data_dir(env)
+        results = scope.compress_drive(
+            drive_scope(drive, env),
+            Settings.load(folder / "settings.json"),
+            State.load(folder / "compressed.json"),
+            win32.running_exe_paths(),
+            refusal_here,
+            now=env.now,
+        )
+        done = [r for r in results if r.outcome == "compressed"]
+        problems = sum(r.outcome in scope.PROBLEMS for r in results)
+        slow = sum(r.outcome in ("skipped_low_saving", "reverted_slow") for r in results)
+        notes = []
+        if problems:
+            notes.append(
+                Text(
+                    f"{problems} 项这次没能压缩（正在运行、正在更新或空间不够测速）",
+                    f"{problems} could not be compressed now (running, updating or no room "
+                    "to benchmark)",
+                )
+            )
+        if slow:
+            notes.append(
+                Text(
+                    f"{slow} 款游戏压缩后会变慢或省不了多少，保持原样",
+                    f"{slow} games would load slower or save too little; left as they are",
+                )
+            )
+        message = (
+            Text("；".join(n.zh for n in notes), "; ".join(n.en for n in notes)) if notes else None
+        )
+        saved = sum(r.saved for r in done)
+        if not done:
+            return ActionResult(item.id, Outcome.SKIPPED, None, message or scope.NOTHING)
+        return ActionResult(item.id, Outcome.PARTIAL if problems else Outcome.DONE, saved, message)
+
+
 _ACTIONS: dict[str, Action] = {
     "user-temp": FileCleanAction(),
     "crash-dumps": FileCleanAction(),
@@ -480,6 +557,7 @@ _ACTIONS: dict[str, Action] = {
 _PREFIXED: dict[str, Callable[[], Action]] = {
     "steam-downloading-": SteamFileCleanAction,
     "shader-steam-": SteamFileCleanAction,
+    "compress-drive-": CompressDriveAction,
 }
 
 

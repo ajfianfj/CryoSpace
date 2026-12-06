@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 — one row to compress a drive, and an icon
+- Checklist: compression is one row, "compress everything on this drive". It covers the programs, Steam games and added folders on the drive you are looking at, and runs without admin rights except for the system drive's program folders. A button under it opens the do-not-compress list for that drive, where folders can be added too.
+- Programs in another drive's own `Program Files` folders are found and compressed (no admin prompt).
+- Estimates leave out whatever is on the do-not-compress list; the row says when games still need their benchmark, which takes a while.
+- Each drive's checklist only offers what frees that drive (the system drive's programs no longer show up under other drives).
+- The WeGame launcher is never compressed, like Steam and Epic.
+- An ice-crystal icon for the app, its window and both executables (`scripts/make_icon.py` draws it).
+
 ## 0.5.0 — desktop app
 - PySide6 desktop app:
   - home page with usage bar and "room for N more games"

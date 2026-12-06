@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import fnmatch
 import json
-from collections.abc import Iterable, Iterator
+import os
+from collections.abc import Callable, Iterable, Iterator
 from importlib import resources
 from pathlib import Path
 
@@ -29,6 +30,15 @@ EXPLANATION = Text(
 )
 
 
+def never_keys(ctx: ScanContext) -> Callable[[str], bool]:
+    """True for keys on the user's "do not compress" list (read from the scanned profile)."""
+    from cryospace.settings import Settings
+
+    local = ctx.expand("%LOCALAPPDATA%")
+    settings = Settings.load(local / "CryoSpace" / "settings.json") if local else Settings()
+    return lambda key: settings.mode_for(key) == "never"
+
+
 class SoftwareCompressionEstimateSource:
     def __init__(self, exclusions: Iterable[str]) -> None:
         self.exclusions = [p.replace("\\", "/").lower() for p in exclusions]
@@ -48,12 +58,35 @@ class SoftwareCompressionEstimateSource:
             ctx.expand("%PROGRAMFILES(X86)%"),
             ctx.expand("%LOCALAPPDATA%\\Programs"),
         ]
+        yield from self.folders_under(b for b in bases if b is not None)
+
+    def folders_under(self, bases: Iterable[Path]) -> Iterator[Path]:
+        """The program folders inside ``bases``, minus the excluded ones."""
         seen: set[str] = set()
         for base in bases:
-            if base is None or str(base).lower() in seen or not base.is_dir():
+            if str(base).lower() in seen or not base.is_dir():
                 continue
             seen.add(str(base).lower())
             yield from self._children(base, "")
+
+    def other_drive_folders(self, drive: str, ctx: ScanContext) -> list[Path]:
+        """Programs in ``drive``'s own "Program Files" folders. Empty for the system drive
+        (its program folders need admin rights and are ``program_folders``)."""
+        letter = drive[:1].upper()
+        if letter == ctx.system_drive:
+            return []
+        system = {
+            os.path.normcase(str(b))
+            for b in (ctx.expand("%PROGRAMFILES%"), ctx.expand("%PROGRAMFILES(X86)%"))
+            if b is not None
+        }
+        bases = [Path(rf"{letter}:\Program Files"), Path(rf"{letter}:\Program Files (x86)")]
+        steam_root = str(ctx.steam_root).lower() if ctx.steam_root else None
+        return [
+            f
+            for f in self.folders_under(b for b in bases if os.path.normcase(str(b)) not in system)
+            if str(f).lower() != steam_root
+        ]
 
     def _children(self, folder: Path, prefix: str) -> Iterator[Path]:
         try:
@@ -70,11 +103,20 @@ class SoftwareCompressionEstimateSource:
                 yield child
 
     def scan(self, ctx: ScanContext) -> Iterator[ScanItem]:
+        base = ctx.expand("%PROGRAMFILES%")
+        drive = (steam.drive_letter(base) if base else "") or ctx.system_drive
+        if ctx.drive.upper() != drive:
+            return  # each drive's checklist only offers what frees that drive
+        from cryospace.compress.software import soft_key
+
+        never = never_keys(ctx)
         steam_root = str(ctx.steam_root).lower() if ctx.steam_root else None
         total = 0
         for folder in self.program_folders(ctx):
             if steam_root and str(folder).lower() == steam_root:
                 continue
+            if never(soft_key(folder)):
+                continue  # on the "do not compress" list
             r = measure(folder)
             if r.logical_bytes and r.bytes < ALREADY_COMPRESSED * r.logical_bytes:
                 continue  # already compressed (by CryoSpace, CompactGUI, compact.exe…)
@@ -82,8 +124,6 @@ class SoftwareCompressionEstimateSource:
         estimate = int(total * SOFTWARE_RATIO)
         if estimate <= 0:
             return
-        base = ctx.expand("%PROGRAMFILES%")
-        drive = steam.drive_letter(base) if base else ctx.system_drive
         yield ScanItem(
             id="compress-software",
             category=Category.COMPRESSION,
@@ -93,5 +133,5 @@ class SoftwareCompressionEstimateSource:
             status=Status.ESTIMATED,
             default_checked=True,
             permanent=False,
-            frees_drive=drive or ctx.system_drive,
+            frees_drive=drive,
         )

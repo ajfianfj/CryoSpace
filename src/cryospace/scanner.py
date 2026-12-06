@@ -144,6 +144,7 @@ class Scanner:
     def create_default(deep: bool) -> Scanner:
         from cryospace.sources import system
         from cryospace.sources.cache_rules import CacheRuleSource
+        from cryospace.sources.drive_compress import DriveCompressionSource
         from cryospace.sources.software import SoftwareCompressionEstimateSource
         from cryospace.sources.uninstall import UninstallCandidateSource
 
@@ -152,6 +153,7 @@ class Scanner:
                 CacheRuleSource.load_default(),
                 *system.default_sources(deep),
                 SoftwareCompressionEstimateSource.load_default(),
+                DriveCompressionSource.load_default(),
                 UninstallCandidateSource(),
             ]
         )

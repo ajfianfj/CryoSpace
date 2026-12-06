@@ -158,6 +158,21 @@ def example_report() -> tuple[ScanContext, ScanReport]:
             status=Status.ESTIMATED,
         ),
         _item(
+            "compress-drive-c",
+            Category.COMPRESSION,
+            ("一键压缩 C 盘里的所有软件", "Compress everything on drive C:"),
+            (
+                "会压缩这个盘上的 34 个软件、2 款 Steam 游戏、1 个你添加的文件夹，"
+                "白名单里的 1 项不动。打开方式不变，随时可以解压；游戏会先测速，会变慢的不压。",
+                "Compresses 34 programs, 2 Steam games and 1 added folder on this drive; the "
+                "1 item on the do-not-compress list is left alone. Everything opens the same "
+                "way and can be undone; games are benchmarked first.",
+            ),
+            1_900_000_000,
+            True,
+            status=Status.ESTIMATED,
+        ),
+        _item(
             "uninstall-1",
             Category.UNINSTALL,
             ("Starfall Odyssey", "Starfall Odyssey"),

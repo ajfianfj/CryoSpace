@@ -159,7 +159,18 @@ def real_compress_services() -> CompressServices:
 def _programs() -> list[Path]:
     from cryospace import cli
 
-    return cli.software_folders_here()
+    return [*cli.software_folders_here(), *_other_drive_programs()]
+
+
+def _other_drive_programs() -> list[Path]:
+    """Programs in other drives' own "Program Files" folders (no admin rights needed)."""
+    from cryospace import win32
+    from cryospace.sources.software import SoftwareCompressionEstimateSource
+
+    system = os.environ.get("SYSTEMDRIVE", "C:")[:1].upper()
+    ctx = ScanContext.for_current_machine(system)
+    source = SoftwareCompressionEstimateSource.load_default()
+    return [f for d in win32.fixed_drives() for f in source.other_drive_folders(d, ctx)]
 
 
 def _games() -> list[steam.SteamGame]:
@@ -213,6 +224,20 @@ def _compress_game(game: steam.SteamGame, progress: Callable[[str], None], lang:
     return line
 
 
+def _compress_program(folder: Path, progress: Callable[[str], None], lang: str) -> str:
+    """One program outside the system's program folders, compressed in this process."""
+    from cryospace import cli, win32
+    from cryospace.compress import software
+    from cryospace.settings import Settings
+
+    progress(f"{folder.name}…")
+    mode = Settings.load().mode_for(software.soft_key(folder))
+    result = software.compress_program(folder, mode, State.load(), win32.running_exe_paths())
+    line = cli.target_line(folder.name, result, lang)
+    progress(line)
+    return line
+
+
 def _extra_folders() -> list[Path]:
     from cryospace.settings import Settings
 
@@ -248,6 +273,7 @@ def _compress_all(progress: Callable[[str], None]) -> list[str]:
     folders the user added. Whatever is on the "do not compress" list is skipped."""
     lang = app_language()
     lines = _compress_software(progress, lang)
+    lines += [_compress_program(p, progress, lang) for p in _other_drive_programs()]
     lines += [_compress_game(game, progress, lang) for game in _games()]
     lines += [_compress_folder(folder, progress, lang) for folder in _extra_folders()]
     return lines
@@ -267,6 +293,7 @@ def _make_room(drive: str, need: int, progress: Callable[[str], None]) -> None:
         drive, Settings.load(), State.load(), _extra_folders(), _games(), _programs()
     )
     software_done = False
+    elsewhere = _other_drive_programs()
     for c in candidates:
         if _free(drive) >= need:
             return
@@ -274,6 +301,8 @@ def _make_room(drive: str, need: int, progress: Callable[[str], None]) -> None:
             _compress_folder(c.path, progress, lang)
         elif c.kind == "game" and c.game is not None:
             _compress_game(c.game, progress, lang)
+        elif c.kind == "software" and c.path in elsewhere:
+            _compress_program(c.path, progress, lang)
         elif c.kind == "software" and not software_done:
             _compress_software(progress, lang)  # one admin prompt covers every program
             software_done = True
