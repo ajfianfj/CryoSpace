@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -28,10 +28,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from cryospace import steam
 from cryospace.compress.folders import folder_key
 from cryospace.compress.games import game_key
+from cryospace.compress.impact import GAME, PENDING, Impact, Level, grade
 from cryospace.compress.software import TargetResult, soft_key
 from cryospace.compress.state import State
 from cryospace.display import gb
@@ -56,6 +58,11 @@ T = {
         "白名单里的 {never} 项不动。",
         "Compresses {programs} programs, {games} games and {folders} added folders; "
         "the {never} items on the do-not-compress list are left alone.",
+    ),
+    "high": Text(
+        "其中 {n} 项压缩后影响大（见下面红字），建议点它旁边的「不压缩」。",
+        "{n} of them would be hit hard (see the red text below): better click "
+        "“Don't compress” next to them.",
     ),
     "todo": Text("要压缩的 ({n})", "To compress ({n})"),
     "whitelist": Text("不压缩白名单 ({n})", "Do not compress ({n})"),
@@ -114,6 +121,8 @@ class CompressServices:
     check_folder: Callable[[Path, list[Path]], Text | None] = field(
         default=lambda folder, taken: None
     )
+    # How much compressing it will be felt. The real one looks through the folder.
+    impact: Callable[[Path, str], Impact] = field(default=lambda path, kind: grade(kind, None))
 
 
 @dataclass
@@ -160,6 +169,71 @@ def pick_folders(parent: QWidget, lang: str) -> list[Path]:
     return chosen_folders(dialog)
 
 
+def impact_badge(impact: Impact | None, lang: str) -> QLabel:
+    """The grade shown right after a name: 影响小 / 有些影响 / 影响大 (or "checking…")."""
+    if impact is None:
+        badge = QLabel(PENDING.for_lang(lang))
+        badge.setObjectName("muted")
+        return badge
+    badge = QLabel(impact.label.for_lang(lang))
+    badge.setObjectName(f"impact_{impact.level.value}")
+    badge.setToolTip(impact.detail.for_lang(lang))
+    badge.setAccessibleDescription(impact.detail.for_lang(lang))
+    return badge
+
+
+def impact_detail(impact: Impact | None, lang: str) -> QLabel | None:
+    """The sentence under the row: always for a high grade (in red) and a medium one, and
+    for a low one that has something to say. Otherwise it stays in the badge's tooltip."""
+    if impact is None or not impact.worth_reading or impact == GAME:
+        return None  # every game gets the same sentence: it is said once, above the games
+    detail = QLabel(impact.detail.for_lang(lang))
+    detail.setObjectName("danger" if impact.level is Level.HIGH else "muted")
+    detail.setWordWrap(True)
+    detail.setContentsMargins(4, 0, 4, 4)
+    return detail
+
+
+def games_note(lang: str) -> QLabel:
+    """What compressing means for any game, said once above the games."""
+    note = QLabel(GAME.detail.for_lang(lang))
+    note.setObjectName("muted")
+    note.setWordWrap(True)
+    return note
+
+
+class ImpactGrades:
+    """Grades for the listed things, worked out in the background (it means looking through
+    every folder) and remembered while the page is open."""
+
+    def __init__(self, grade: Callable[[Path, str], Impact]) -> None:
+        self.grade = grade
+        self.known: dict[str, Impact] = {}
+        self.loading = False
+
+    def load(
+        self, targets: list[Target], done: Callable[[], None], owner: QWidget | None = None
+    ) -> None:
+        missing = [x for x in targets if x.key not in self.known]
+        if not missing or self.loading:
+            return
+        self.loading = True
+
+        def job(progress: Any) -> dict[str, Impact]:
+            return {x.key: self.grade(Path(x.path), x.kind) for x in missing}
+
+        def finished(found: dict[str, Impact]) -> None:
+            self.loading = False
+            self.known.update(found)
+            if owner is None or isValid(owner):  # the page may have been closed meanwhile
+                done()
+
+        def failed(message: str) -> None:
+            self.loading = False
+
+        run_in_background(job, finished, failed)
+
+
 class CompressPage(QWidget):
     clean_requested = Signal()
 
@@ -173,6 +247,7 @@ class CompressPage(QWidget):
         self.back_buttons: dict[str, QPushButton] = {}
         self.remove_buttons: dict[str, QPushButton] = {}
         self.decompress_buttons: dict[str, QPushButton] = {}
+        self.grades = ImpactGrades(services.impact)
 
         layout = QVBoxLayout(self)
         intro = QLabel(t("intro", lang))
@@ -248,7 +323,17 @@ class CompressPage(QWidget):
         todo = [x for x in self.targets if settings.mode_for(x.key) != "never"]
         never = [x for x in self.targets if settings.mode_for(x.key) == "never"]
         count = {k: sum(x.kind == k for x in todo) for k in ("programs", "games", "folders")}
-        self.summary.setText(T["summary"].for_lang(self.lang).format(never=len(never), **count))
+        text = T["summary"].for_lang(self.lang).format(never=len(never), **count)
+        high = sum(
+            x.key in self.grades.known and self.grades.known[x.key].level is Level.HIGH
+            for x in todo
+        )
+        if high:
+            text += T["high"].for_lang(self.lang).format(n=high)
+        self.summary.setText(text)
+        self.summary.setObjectName("danger" if high else "muted")
+        self.summary.style().unpolish(self.summary)
+        self.summary.style().polish(self.summary)
         state = self.services.state()
         current = self.tabs.currentIndex()
         while self.tabs.count():  # drop the old lists right away, not at the next idle
@@ -270,6 +355,7 @@ class CompressPage(QWidget):
         )
         self.tabs.setCurrentIndex(max(0, current))
         self._lock(worker.exclusive_running())
+        self.grades.load(self.targets, self.reload, self)  # fills in "checking…" later
 
     def _scroll(self, rows: list[QWidget]) -> QScrollArea:
         body = QWidget()
@@ -283,19 +369,30 @@ class CompressPage(QWidget):
         area.setWidget(body)
         return area
 
-    def _row(self, target: Target, buttons: list[QPushButton]) -> QWidget:
+    def _row(self, target: Target, buttons: list[QPushButton], graded: bool = True) -> QWidget:
         row = QWidget()
-        line = QHBoxLayout(row)
+        column = QVBoxLayout(row)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        line = QHBoxLayout()
         line.setContentsMargins(4, 2, 4, 2)
+        line.setSpacing(10)
         name = QLabel(target.name)
         name.setStyleSheet("font-weight: 600;")
         path = QLabel(target.path)
         path.setObjectName("muted")
         path.setWordWrap(True)
         line.addWidget(name)
+        impact = self.grades.known.get(target.key)
+        if graded:
+            line.addWidget(impact_badge(impact, self.lang), 0, Qt.AlignmentFlag.AlignVCenter)
         line.addWidget(path, 1)
         for button in buttons:
             line.addWidget(button)
+        column.addLayout(line)
+        detail = impact_detail(impact, self.lang) if graded else None
+        if detail is not None:
+            column.addWidget(detail)
         return row
 
     def _header(self, key: str) -> QLabel:
@@ -308,6 +405,8 @@ class CompressPage(QWidget):
         for kind in ("programs", "games", "folders"):
             group = [x for x in todo if x.kind == kind]
             rows.append(self._header(kind))
+            if kind == "games" and group:
+                rows.append(games_note(self.lang))
             if kind == "folders" and not group:
                 hint = QLabel(t("no_folders", self.lang))
                 hint.setObjectName("muted")
@@ -364,7 +463,7 @@ class CompressPage(QWidget):
                 f"{entry.path}　" + T["saved"].for_lang(lang).format(saved=gb(entry.saved)),
                 "",
             )
-            rows.append(self._row(target, [button]))
+            rows.append(self._row(target, [button], graded=False))
         return self._scroll(rows)
 
     # --- choices -------------------------------------------------------------------------

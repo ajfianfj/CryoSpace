@@ -26,7 +26,16 @@ from cryospace.compress.games import game_key
 from cryospace.compress.scope import on_drive
 from cryospace.compress.software import soft_key
 from cryospace.gui import strings
-from cryospace.gui.pages.compress import CompressServices, Target, pick_folders, t
+from cryospace.gui.pages.compress import (
+    CompressServices,
+    ImpactGrades,
+    Target,
+    games_note,
+    impact_badge,
+    impact_detail,
+    pick_folders,
+    t,
+)
 from cryospace.gui.strings import tr
 from cryospace.model import Text
 from cryospace.settings import Settings
@@ -61,6 +70,7 @@ class CompressScopeDialog(QDialog):
         self.added: list[Path] = []
         self.boxes: dict[str, QCheckBox] = {}
         self._others: list[Path] = []  # compression targets on other drives
+        self.grades = ImpactGrades(services.impact)
         self.setWindowTitle(TITLE.for_lang(lang).format(drive=self.drive))
         self.setMinimumSize(640, 480)
 
@@ -126,6 +136,8 @@ class CompressScopeDialog(QDialog):
             header = QLabel(t(kind, lang))
             header.setStyleSheet("font-weight: 600; margin-top: 6px;")
             rows.addWidget(header)
+            if kind == "games":
+                rows.addWidget(games_note(lang))
             for target in group:
                 line = QHBoxLayout()
                 box = QCheckBox(target.name)
@@ -134,11 +146,17 @@ class CompressScopeDialog(QDialog):
                 path = QLabel(target.path)
                 path.setObjectName("muted")
                 path.setWordWrap(True)
+                impact = self.grades.known.get(target.key)
                 line.addWidget(box)
+                line.addWidget(impact_badge(impact, lang))
                 line.addWidget(path, 1)
                 rows.addLayout(line)
+                detail = impact_detail(impact, lang)
+                if detail is not None:
+                    rows.addWidget(detail)
         rows.addStretch(1)
         self.area.setWidget(body)
+        self.grades.load(targets, self._fill, self)  # fills in "checking…" later
 
     def add_folders(self) -> None:
         picked = self.pick_folders(self, self.lang)

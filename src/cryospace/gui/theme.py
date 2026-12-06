@@ -25,6 +25,7 @@ LIGHT = {
     "success": "#047857",
     "success_bg": "#ECFDF5",
     "danger": "#DC2626",
+    "danger_bg": "#FEE2E2",
     "bar_system": "#64748B",
     "bar_games": "#3B82F6",
     "bar_cleanable": "#F59E0B",
@@ -48,6 +49,7 @@ DARK = {
     "success": "#34D399",
     "success_bg": "#0F2E26",
     "danger": "#F87171",
+    "danger_bg": "#3B1A1A",
     "bar_system": "#94A3B8",
     "bar_games": "#3B82F6",
     "bar_cleanable": "#F59E0B",
@@ -84,6 +86,13 @@ QLabel#title {{ font-size: 16pt; font-weight: 600; }}
 QLabel#headline {{ font-size: 22pt; font-weight: 700; color: {c["success"]}; }}
 QLabel#muted, QLabel.muted {{ color: {c["muted_text"]}; }}
 QLabel#badge {{ color: {c["warning"]}; font-weight: 600; }}
+QLabel#impact_low, QLabel#impact_medium, QLabel#impact_high {{
+    font-weight: 600; border-radius: 6px; padding: 1px 8px;
+}}
+QLabel#impact_low {{ color: {c["success"]}; background: {c["success_bg"]}; }}
+QLabel#impact_medium {{ color: {c["warning"]}; background: {c["warning_bg"]}; }}
+QLabel#impact_high {{ color: {c["danger"]}; background: {c["danger_bg"]}; }}
+QLabel#danger {{ color: {c["danger"]}; }}
 QFrame#card {{ background: {c["card"]}; border: 1px solid {c["border"]}; border-radius: 10px; }}
 QFrame#success {{ background: {c["success_bg"]}; border-radius: 10px; }}
 QFrame#success QLabel {{ color: {c["success"]}; }}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 — how much compressing each thing will be felt
+- Every program, game and added folder in the compression lists carries a grade next to its name: low, some or high impact. The grade comes from a look at the names, sizes and dates of the files inside (never their contents), done in the background.
+- High impact is spelled out in red under the row: which files (for example a virtual-machine disk with its size), what happens (a changed file is first turned back to full size: long stalls, that much free space needed at once, the saving gone), and the advice not to compress it. The summary line counts such items, and the checklist's compression row warns about them.
+- Medium: games (said once above the games) and folders whose files are edited a lot. Low-impact folders still say when there is little to gain (mostly media, or contents that turn over quickly).
+- A file counts as edited only if it changed at least a day after it was created, so freshly installed programs and fresh downloads are not mistaken for busy files.
+
 ## 0.7.0 — move things to another drive
 - New page "Move to another drive": programs, the folders in your user folder (Downloads, Documents, Videos…), the folders directly on the drive, and any folder you add can be moved to another hard drive. A link stays where the folder was, so programs, shortcuts and updates keep working; "Move back" undoes it.
 - Safe by order: copy, compare every file's SHA-256, and only then replace the original with the link. Before the swap the original is set aside (which fails if anything in it is open) and checked for changes made during the copy; if anything is off, everything is put back and the partial copy removed. An interrupted run is put right the next time the page opens.

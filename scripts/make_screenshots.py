@@ -25,6 +25,8 @@ from PySide6.QtWidgets import QApplication
 from cryospace import steam
 from cryospace.clean.actions import ActionResult, Outcome
 from cryospace.clean.executor import RunResult
+from cryospace.compress import impact
+from cryospace.compress.impact import Impact
 from cryospace.compress.state import Entry, State
 from cryospace.gui import theme
 from cryospace.gui.dialogs.make_room import MakeRoomDialog
@@ -233,6 +235,17 @@ def example_engine() -> Engine:
     )
 
 
+def example_impact(path: Path, kind: str) -> Impact:
+    """Made-up grades for the screenshots: a folder of virtual machines is the hard case."""
+    if path.name == "VMs":
+        return impact.grade(
+            kind, impact.Survey(bytes=130 * GB, rewritten=[("Win11.vmdk", 80 * GB)])
+        )
+    if path.name == "2019":
+        return impact.grade(kind, impact.Survey(bytes=40 * GB, media_bytes=38 * GB))
+    return impact.grade(kind, impact.Survey(bytes=5 * GB) if kind != "games" else None)
+
+
 def example_compress() -> CompressServices:
     state = State(Path(os.environ.get("TEMP", ".")) / "cryospace-screenshot-state.json")
     state.entries.clear()
@@ -263,6 +276,7 @@ def example_compress() -> CompressServices:
         state=lambda: state,
         compress_all=lambda progress: [],
         decompress=lambda key, progress: None,
+        impact=example_impact,
     )
 
 
@@ -365,7 +379,7 @@ def shoot(app: QApplication, lang: str, dark: bool) -> list[Path]:
     save("result")
     shell.window.home()
     settings = Settings.load()
-    settings.extra_folders = [r"D:\Photos\2019"]
+    settings.extra_folders = [r"D:\Photos\2019", r"D:\VMs"]
     settings.overrides = {"game:2": "never"}
     settings.save()
     shell.open_compress()

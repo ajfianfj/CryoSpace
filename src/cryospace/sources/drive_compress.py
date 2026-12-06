@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from cryospace import steam, wof
-from cryospace.compress import scope
+from cryospace.compress import impact, scope
 from cryospace.compress.folders import folder_key
 from cryospace.compress.games import game_key
 from cryospace.compress.software import soft_key
@@ -52,6 +52,26 @@ def _slow(new_games: int) -> Text:
     )
 
 
+def _caveat(new_games: int, hard: list[str]) -> Text | None:
+    parts = []
+    if hard:
+        names_zh, names_en = "、".join(hard[:3]), ", ".join(hard[:3])
+        parts.append(
+            Text(
+                f"有 {len(hard)} 项压缩后影响大（{names_zh}）：里面有会被不断改写的大文件，"
+                "压缩后打开和保存会卡很久。建议点下面的按钮把它们去掉。",
+                f"{len(hard)} would be hit hard by compression ({names_en}): they hold big "
+                "files that are rewritten all the time, and opening or saving would stall. "
+                "Use the button below to leave them out.",
+            )
+        )
+    if new_games:
+        parts.append(_slow(new_games))
+    if not parts:
+        return None
+    return Text("".join(p.zh for p in parts), " ".join(p.en for p in parts))
+
+
 class DriveCompressionSource:
     def __init__(self, software: SoftwareCompressionEstimateSource) -> None:
         self.software = software
@@ -92,10 +112,15 @@ class DriveCompressionSource:
             *(f for f in here.folders if wanted(folder_key(f))),
         ]
         total = 0
+        hard: list[str] = []  # would be hit hard by compression (see compress.impact)
+        own_programs = {str(p) for p in here.programs}
         for folder in measured:
             r = measure(folder)
             if not (r.logical_bytes and r.bytes < ALREADY_COMPRESSED * r.logical_bytes):
                 total += r.bytes
+            kind = "programs" if str(folder) in own_programs else "folders"
+            if impact.grade_path(folder, kind).level is impact.Level.HIGH:
+                hard.append(folder.name)
         estimate = int(total * SOFTWARE_RATIO)
         game_keys = [game_key(g.app_id) for g in here.games]
         new_games = [k for k in game_keys if wanted(k) and k not in state.entries]
@@ -125,5 +150,5 @@ class DriveCompressionSource:
             default_checked=bool(estimate or new_games),
             permanent=False,
             frees_drive=drive,
-            caveat=_slow(len(new_games)) if new_games else None,
+            caveat=_caveat(len(new_games), hard),
         )

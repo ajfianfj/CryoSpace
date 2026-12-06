@@ -22,6 +22,7 @@ from cryospace.steam_cloud import CloudStatus
 
 if TYPE_CHECKING:
     from cryospace.clean.plan import PlanItem
+    from cryospace.compress.impact import Impact
     from cryospace.gui.pages.compress import CompressServices
     from cryospace.gui.pages.settings import ProtectionServices
     from cryospace.gui.pages.transfer import TransferServices
@@ -157,7 +158,14 @@ def real_compress_services() -> CompressServices:
         compress_all=_compress_all,
         decompress=_decompress,
         check_folder=_check_folder,
+        impact=_impact,
     )
+
+
+def _impact(path: Path, kind: str) -> Impact:
+    from cryospace.compress import impact
+
+    return impact.grade_path(path, kind)
 
 
 def _programs() -> list[Path]:
