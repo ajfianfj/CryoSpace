@@ -516,3 +516,34 @@ def test_recover_after_a_finished_move_back_only_cleans_up(tmp_path: Path) -> No
     journal.put(_entry(src, dst, "returning"))
     mover.recover(journal)
     assert _hash(src) == before and not held.exists() and journal.entries == {}
+
+
+def test_recover_forgets_a_move_whose_copy_was_deleted(tmp_path: Path) -> None:
+    src, dst, journal = _setup(tmp_path)
+    _move(src, dst, journal)
+    import shutil
+
+    shutil.rmtree(dst)  # e.g. the program was uninstalled through the link
+    mover.recover(journal)
+    assert journal.entries == {} and not os.path.lexists(src)
+
+
+def test_recover_keeps_a_move_whose_drive_is_just_not_there(tmp_path: Path) -> None:
+    src, _dst, journal = _setup(tmp_path)
+    journal.put(_entry(src, Path("Q:\\CryoSpace Moved\\C\\Tool"), "moved"))
+    mover.recover(journal)
+    assert journal.get(src) is not None and (src / "core.dll").is_file()
+
+
+def test_recover_retries_deleting_old_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src, dst, journal = _setup(tmp_path)
+    real = mover._delete_tree
+    monkeypatch.setattr(mover, "_delete_tree", lambda root: False)  # still in use the first time
+    assert _move(src, dst, journal).leftover
+    monkeypatch.setattr(mover, "_delete_tree", real)
+    hold = src.with_name("Tool.cryospace-old")
+    assert hold.is_dir()
+    mover.recover(journal)
+    assert not hold.exists() and mover.is_junction_to(src, dst)

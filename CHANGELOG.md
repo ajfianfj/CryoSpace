@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — move things to another drive
+- New page "Move to another drive": programs, the folders in your user folder (Downloads, Documents, Videos…), the folders directly on the drive, and any folder you add can be moved to another hard drive. A link stays where the folder was, so programs, shortcuts and updates keep working; "Move back" undoes it.
+- Safe by order: copy, compare every file's SHA-256, and only then replace the original with the link. Before the swap the original is set aside (which fails if anything in it is open) and checked for changes made during the copy; if anything is off, everything is put back and the partial copy removed. An interrupted run is put right the next time the page opens.
+- Everything found is listed. What can't be moved has its own tab with the reason: running, has a Windows service or driver, a Windows component / security / anti-cheat software, a launcher's game library, a Steam library (with how to move it in Steam), OneDrive, AppData, folders with symlinks or cloud files inside.
+- Permissions travel with the folder: the copy gets the original's permissions as its own, so a private folder doesn't become readable by everyone on the other drive.
+- Program Files, and target drives whose top level only administrators may write to, go through one admin prompt. Moved programs go under a folder only administrators can change.
+
 ## 0.6.0 — one row to compress a drive, and an icon
 - Checklist: compression is one row, "compress everything on this drive". It covers the programs, Steam games and added folders on the drive you are looking at, and runs without admin rights except for the system drive's program folders. A button under it opens the do-not-compress list for that drive, where folders can be added too.
 - Programs in another drive's own `Program Files` folders are found and compressed (no admin prompt).

@@ -618,7 +618,14 @@ def recover(journal: Journal) -> None:
                 journal.remove(src)
         elif entry.state == "moved":
             if os.path.lexists(hold) and linked:
-                _delete_tree(hold)
+                _delete_tree(hold)  # old files that were still in use last time
+            drive_there = os.path.isdir(dst.anchor)  # not just unplugged or locked
+            if drive_there and not os.path.lexists(dst):
+                # The moved copy was deleted since (the program was uninstalled, say): there
+                # is nothing to bring back. A link left pointing at nothing goes too.
+                if linked:
+                    _remove_junction(src)
+                journal.remove(src)
         elif entry.state == "returning":
             held = dst.with_name(dst.name + HOLD_SUFFIX)
             if src.is_dir() and not linked:  # back in place; only the old copy is left

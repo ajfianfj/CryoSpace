@@ -66,9 +66,11 @@ def describe(result: MoveResult, lang: str, detail: Text | None = None) -> str:
         return f"{name}: not moved — {text}. Everything is still where it was."
     if result.leftover:
         line += (
-            f"；旧的一份没删干净，可以手动删掉：{result.leftover}"
+            f"；旧的一份里有文件还被占用，暂时没删干净（{result.leftover}）。"
+            "重启电脑后再打开这个页面会自动清掉，也可以手动删"
             if zh
-            else f"; an old copy could not be deleted, remove it by hand: {result.leftover}"
+            else f"; some old files are still in use and were left ({result.leftover}). They "
+            "are removed when this page is opened after a restart, or delete them by hand"
         )
     return line
 

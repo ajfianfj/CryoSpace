@@ -30,10 +30,14 @@ from cryospace.gui import theme
 from cryospace.gui.dialogs.make_room import MakeRoomDialog
 from cryospace.gui.engine import Engine
 from cryospace.gui.pages.compress import CompressServices
+from cryospace.gui.pages.transfer import TransferPage, TransferServices
 from cryospace.gui.shell import Shell
 from cryospace.model import Category, CommandResult, ScanContext, ScanItem, Status, Text
 from cryospace.scanner import DriveSummary, Scanner, ScanReport
 from cryospace.settings import Settings
+from cryospace.transfer import candidates
+from cryospace.transfer.candidates import Candidate
+from cryospace.transfer.mover import Entry as TransferEntry
 
 GB = 1_000_000_000
 OUT = Path(__file__).resolve().parent.parent / "docs" / "images"
@@ -262,6 +266,46 @@ def example_compress() -> CompressServices:
     )
 
 
+def example_transfer(lang: str) -> TransferServices:
+    zh = lang == "zh"
+
+    def row(
+        path: str, kind: str, size: int, *, admin: bool = False, zh_name: str = ""
+    ) -> Candidate:
+        name = Path(path).name
+        shown = f"{zh_name}（{name}）" if zh and zh_name else name
+        return Candidate(Path(path), shown, kind, size, None, admin)
+
+    rows = [
+        row("C:\\Program Files\\Photo Studio", "program", 4 * GB, admin=True),
+        row("C:\\Users\\you\\AppData\\Local\\Programs\\Code Editor", "program", 1 * GB),
+        row("C:\\Users\\you\\Downloads", "personal", 23 * GB, zh_name="下载"),
+        row("C:\\Users\\you\\Videos", "personal", 12 * GB, zh_name="视频"),
+        row("C:\\Users\\you\\Documents", "personal", 3 * GB, zh_name="文档"),
+        row("C:\\Recordings", "other", 8 * GB),
+        Candidate(Path("C:\\Program Files\\Guard"), "Guard", "program", 0, candidates.SERVICE),
+        Candidate(Path("C:\\Users\\you\\OneDrive"), "OneDrive", "personal", 0, candidates.ONEDRIVE),
+        Candidate(Path("C:\\Steam"), "Steam", "other", 0, candidates.STEAM),
+    ]
+    moved = [
+        TransferEntry(
+            "C:\\Games\\Old Launcher",
+            "E:\\CryoSpace Moved\\C\\Games\\Old Launcher",
+            3 * GB,
+            "moved",
+            datetime.now(UTC),
+        )
+    ]
+    return TransferServices(
+        scan=lambda drive, progress: rows,
+        targets=lambda drive: [("E", 120 * GB), ("D", 30 * GB)],
+        moved=lambda drive: moved,
+        move=lambda paths, target, progress: [],
+        move_back=lambda src, progress: "",
+        check=lambda folder: Candidate(folder, folder.name, "added", GB),
+    )
+
+
 def _settle(app: QApplication) -> None:
     for _ in range(40):
         app.processEvents()
@@ -326,6 +370,16 @@ def shoot(app: QApplication, lang: str, dark: bool) -> list[Path]:
     settings.save()
     shell.open_compress()
     save("compress")
+    shell.window.home()
+    shell.transfer_services = example_transfer(lang)
+    shell.open_transfer()
+    page = shell.window.stack.currentWidget()
+    assert isinstance(page, TransferPage)
+    while page.tabs.count() != 3:
+        app.processEvents()
+    page.boxes["C:\\Users\\you\\Downloads"].setChecked(True)
+    page.boxes["C:\\Recordings"].setChecked(True)
+    save("transfer")
     shell.window.close()
     return shots
 

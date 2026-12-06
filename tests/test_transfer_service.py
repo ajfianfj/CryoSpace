@@ -60,7 +60,7 @@ def test_lines_say_what_happened_and_that_nothing_was_lost() -> None:
     left = service.describe(
         MoveResult(src, "moved", 1, leftover="C:\\Apps\\Tool.cryospace-old"), "zh"
     )
-    assert "旧的一份没删干净" in left and "Tool.cryospace-old" in left
+    assert "暂时没删干净" in left and "Tool.cryospace-old" in left
     why = service.describe(MoveResult(src, "refused"), "zh", candidates.SERVICE)
     assert "后台服务" in why
     assert "not moved" in service.describe(MoveResult(src, "no_space"), "en")
