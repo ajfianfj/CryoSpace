@@ -102,6 +102,15 @@ def make_ctx(fake_env: dict[str, str], tmp_path: Path) -> MakeCtx:
 _TEMP_ROOT = os.path.normcase(os.path.realpath(_tempfile.gettempdir()))
 
 
+def _mover_copy() -> Callable[..., None]:
+    from cryospace.transfer import mover
+
+    return mover._copy_tree
+
+
+_REAL_COPY_TREE = _mover_copy()
+
+
 def _inside_temp(path: object) -> bool:
     raw = str(path)
     if raw.startswith("\\\\?\\"):
@@ -131,6 +140,7 @@ def _never_touch_real_files(
     monkeypatch.setattr(wof, "decompress_file", _guarded(wof.decompress_file, "decompress"))
     monkeypatch.setattr(files, "_unlink", _guarded(files._unlink, "delete"))
     monkeypatch.setattr(files, "_rmdir", _guarded(files._rmdir, "remove"))
+    _guard_mover(monkeypatch)
 
     home = tmp_path_factory.mktemp("isolated-home")
     local = home / "AppData" / "Local"
@@ -141,8 +151,47 @@ def _never_touch_real_files(
     monkeypatch.setattr(state, "default_path", lambda: local / "CryoSpace" / "compressed.json")
     monkeypatch.setattr(settings, "default_path", lambda: local / "CryoSpace" / "settings.json")
     monkeypatch.setattr(history, "default_path", lambda: local / "CryoSpace" / "history.jsonl")
+    from cryospace.transfer import mover
+
+    monkeypatch.setattr(mover, "default_path", lambda: local / "CryoSpace" / "transfers.json")
     monkeypatch.setattr(executor, "default_workdir", lambda: local / "CryoSpace" / "runs" / "t")
     monkeypatch.setattr(uninstall, "default_backup_root", lambda: home / "Documents" / "bk")
+
+
+def real_copy_tree() -> Callable[..., None]:
+    """The mover's real robocopy step, for tests that give it a fake runner."""
+    return _REAL_COPY_TREE
+
+
+def _guard_mover(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Moving folders: every step that changes the disk stays inside the temp folder, and
+    robocopy is replaced by a plain copy (the real tool runs only on copies, by hand)."""
+    import shutil
+
+    from cryospace.transfer import acl, mover
+
+    def both(fn: Callable[..., Any], what: str) -> Callable[..., Any]:
+        def wrapper(a: Any, b: Any) -> Any:
+            for path in (a, b):
+                if not _inside_temp(path):
+                    raise AssertionError(f"test tried to {what} a real folder: {path}")
+            return fn(a, b)
+
+        return wrapper
+
+    def copy_tree(src: Any, dst: Any, runner: Any = None) -> None:
+        if not _inside_temp(dst):
+            raise AssertionError(f"test tried to copy into a real folder: {dst}")
+        shutil.copytree(src, dst)
+        acl.copy_permissions(src, dst)
+
+    monkeypatch.setattr(mover, "_copy_tree", copy_tree)
+    monkeypatch.setattr(acl, "set_dacl", _guarded(acl.set_dacl, "change the permissions of"))
+    monkeypatch.setattr(mover, "_rename", both(mover._rename, "rename"))
+    monkeypatch.setattr(mover, "_make_junction", both(mover._make_junction, "link"))
+    monkeypatch.setattr(mover, "_remove_junction", _guarded(mover._remove_junction, "unlink"))
+    monkeypatch.setattr(mover, "_unlink", _guarded(mover._unlink, "delete"))
+    monkeypatch.setattr(mover, "_rmdir", _guarded(mover._rmdir, "remove"))
 
 
 def _refuse(what: str) -> Callable[..., Any]:
