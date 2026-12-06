@@ -182,7 +182,11 @@ def _guard_mover(monkeypatch: pytest.MonkeyPatch) -> None:
     def copy_tree(src: Any, dst: Any, runner: Any = None) -> None:
         if not _inside_temp(dst):
             raise AssertionError(f"test tried to copy into a real folder: {dst}")
-        shutil.copytree(src, dst)
+
+        def links(folder: str, names: list[str]) -> list[str]:  # robocopy /XJ skips them
+            return [n for n in names if mover.is_link(os.path.join(folder, n))]
+
+        shutil.copytree(src, dst, ignore=links)
         acl.copy_permissions(src, dst)
 
     monkeypatch.setattr(mover, "_copy_tree", copy_tree)

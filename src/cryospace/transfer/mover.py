@@ -14,7 +14,7 @@ import os
 import secrets
 import stat
 import sys
-from collections.abc import Callable, Iterator, Set
+from collections.abc import Callable, Iterator, Sequence, Set
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -149,6 +149,22 @@ def link_target(link: Path | str) -> str | None:
     return _key(raw[4:] if raw.startswith("\\\\?\\") else raw)
 
 
+def _is_junction(path: Path | str) -> bool:
+    try:
+        return os.lstat(win32.long_path(path)).st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    except OSError:
+        return False
+
+
+def _raw_target(link: Path | str) -> str | None:
+    """Where a junction points, as written in it."""
+    try:
+        raw = os.readlink(str(link))
+    except OSError:
+        return None
+    return raw[4:] if raw.startswith("\\\\?\\") else raw
+
+
 def is_junction_to(link: Path | str, target: Path | str) -> bool:
     return is_link(link) and link_target(link) == _key(target)
 
@@ -177,23 +193,36 @@ def _entry_is_link(entry: os.DirEntry[str]) -> bool:
 class Inspection:
     bytes: int  # the files' own lengths: what the copy will take
     files: int
-    has_links: bool
+    has_links: bool  # links that can't be re-made at the new place (symlinks, cloud files…)
     unreadable: bool = False
+    # Junctions inside, as (path relative to the folder, where it points). They are made again
+    # in the copy. They keep working: what they point to is still reachable by its old path.
+    junctions: tuple[tuple[str, str], ...] = ()
 
 
 def inspect(root: Path | str) -> Inspection:
     total = files = 0
     links = False
+    junctions: list[tuple[str, str]] = []
     try:
-        for _rel, entry in _walk(root):
+        for rel, entry in _walk(root):
             if _entry_is_link(entry):
-                links = True
+                target = _raw_target(entry.path) if _is_junction(entry.path) else None
+                if target is None:
+                    links = True
+                else:
+                    junctions.append((rel, target))
             elif entry.is_file(follow_symlinks=False):
                 files += 1
                 total += entry.stat(follow_symlinks=False).st_size
     except OSError:
         return Inspection(total, files, links, unreadable=True)
-    return Inspection(total, files, links)
+    return Inspection(total, files, links, junctions=tuple(junctions))
+
+
+def _same_junction(a: str, b: str) -> bool:
+    target = _raw_target(a)
+    return _is_junction(a) and _is_junction(b) and target is not None and target == _raw_target(b)
 
 
 def _digest(path: str) -> str:
@@ -215,7 +244,9 @@ def difference(src: Path | str, dst: Path | str) -> str | None:
             seen += 1
             other = os.path.join(b, rel)
             if _entry_is_link(entry):
-                return f"link: {rel}"
+                if not _same_junction(entry.path, other):
+                    return f"link: {rel}"
+                continue
             if entry.is_dir(follow_symlinks=False):
                 if not os.path.isdir(other) or is_link(other):
                     return f"missing folder: {rel}"
@@ -249,7 +280,11 @@ def changed_since_copy(original: Path | str, copy: Path | str) -> str | None:
         for rel, entry in _walk(original):
             seen += 1
             other = os.path.join(b, rel)
-            if entry.is_dir(follow_symlinks=False) and not _entry_is_link(entry):
+            if _entry_is_link(entry):
+                if not _same_junction(entry.path, other):
+                    return f"changed link: {rel}"
+                continue
+            if entry.is_dir(follow_symlinks=False):
                 if not os.path.isdir(other):
                     return f"new folder: {rel}"
                 continue
@@ -292,6 +327,12 @@ def _copy_tree(src: Path, dst: Path, runner: CommandRunner | None = None) -> Non
         acl.copy_permissions(src, dst)
     except OSError as exc:
         raise CopyError(f"permissions: {exc}") from exc
+
+
+def _copy_junctions(junctions: Sequence[tuple[str, str]], dst: Path) -> None:
+    """Make the folder's inner junctions again in its copy (robocopy leaves them out)."""
+    for rel, target in junctions:
+        _make_junction(dst / rel, Path(target))
 
 
 def _rename(old: Path, new: Path) -> None:
@@ -425,6 +466,7 @@ def move(
     _say(progress, f"{src.name}：正在复制……" if zh else f"{src.name}: copying…")
     try:
         _copy_tree(src, dst)
+        _copy_junctions(found.junctions, dst)
         _say(progress, f"{src.name}：正在逐个比对文件……" if zh else f"{src.name}: comparing…")
         diff = difference(src, dst)
     except (CopyError, OSError) as exc:
@@ -513,6 +555,7 @@ def move_back(
     _say(progress, f"{src.name}：正在复制回来……" if zh else f"{src.name}: copying back…")
     try:
         _copy_tree(dst, back)
+        _copy_junctions(found.junctions, back)
         _say(progress, f"{src.name}：正在逐个比对文件……" if zh else f"{src.name}: comparing…")
         diff = difference(dst, back)
     except (CopyError, OSError) as exc:

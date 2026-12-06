@@ -38,6 +38,18 @@ def _back(src: Path, journal: Journal, **kw: Any) -> mover.MoveResult:
     return mover.move_back(src, journal, kw.pop("running", set()), kw.pop("free", _free), **kw)
 
 
+def _touch_after_compare(monkeypatch: pytest.MonkeyPatch, change: Any) -> None:
+    """Run ``change`` right after the full comparison passed, as a busy program would."""
+    real = mover.difference
+
+    def compare_then_change(a: Any, b: Any) -> str | None:
+        result = real(a, b)
+        change()
+        return result
+
+    monkeypatch.setattr(mover, "difference", compare_then_change)
+
+
 # --- where things go -------------------------------------------------------------------------
 
 
@@ -88,12 +100,46 @@ def test_running_program_is_not_moved(tmp_path: Path) -> None:
     assert not dst.exists() and not mover.is_link(src)
 
 
-def test_folder_with_a_link_inside_is_refused(tmp_path: Path) -> None:
+def test_junctions_inside_are_made_again_in_the_copy(tmp_path: Path) -> None:
     src, dst, journal = _setup(tmp_path)
     elsewhere = _program(tmp_path / "elsewhere")
-    mover._make_junction(src / "shortcut", elsewhere)
+    mover._make_junction(src / "My Music", elsewhere)  # like the ones inside Documents
+    mover._make_junction(src / "res" / "self", src / "empty")  # points back into the folder
+    result = _move(src, dst, journal)
+    assert result.outcome == "moved"
+    assert mover.is_junction_to(dst / "My Music", elsewhere)
+    assert mover.is_junction_to(dst / "res" / "self", src / "empty")
+    assert (src / "res" / "self").is_dir() and (src / "My Music" / "core.dll").is_file()
+    assert (elsewhere / "core.dll").is_file()  # what a junction points to is never touched
+    assert _back(src, journal).outcome == "returned"
+    assert mover.is_junction_to(src / "My Music", elsewhere) and not mover.is_link(src)
+    assert (elsewhere / "core.dll").is_file() and not dst.exists()
+
+
+def test_folder_with_a_symlink_inside_is_refused(tmp_path: Path) -> None:
+    src, dst, journal = _setup(tmp_path)
+    try:
+        os.symlink(src / "core.dll", src / "alias.dll")
+    except OSError:
+        pytest.skip("this account may not create symlinks")
     assert _move(src, dst, journal).outcome == "has_links"
-    assert not dst.exists() and (elsewhere / "core.dll").is_file()
+    assert not dst.exists() and not mover.is_link(src)
+
+
+def test_junction_changed_during_the_copy_cancels_the_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src, dst, journal = _setup(tmp_path)
+    one, two = _program(tmp_path / "one"), _program(tmp_path / "two")
+    mover._make_junction(src / "link", one)
+
+    def repoint() -> None:
+        os.rmdir(src / "link")
+        mover._make_junction(src / "link", two)
+
+    _touch_after_compare(monkeypatch, repoint)
+    assert _move(src, dst, journal).outcome == "changed"
+    assert mover.is_junction_to(src / "link", two) and not dst.exists()
 
 
 def test_copy_that_differs_is_thrown_away(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -373,18 +419,6 @@ def test_robocopy_is_started_from_system32_and_errors_are_raised(tmp_path: Path)
 
 
 # --- files that change while the copy runs ---------------------------------------------------
-
-
-def _touch_after_compare(monkeypatch: pytest.MonkeyPatch, change: Any) -> None:
-    """Run ``change`` right after the full comparison passed, as a busy program would."""
-    real = mover.difference
-
-    def compare_then_change(a: Any, b: Any) -> str | None:
-        result = real(a, b)
-        change()
-        return result
-
-    monkeypatch.setattr(mover, "difference", compare_then_change)
 
 
 def test_file_changed_during_the_copy_cancels_the_move(
