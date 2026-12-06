@@ -21,8 +21,12 @@ from cryospace.scanner import ScanReport
 from cryospace.steam_cloud import CloudStatus
 
 if TYPE_CHECKING:
+    from cryospace.clean.plan import PlanItem
     from cryospace.gui.pages.compress import CompressServices
     from cryospace.gui.pages.settings import ProtectionServices
+    from cryospace.gui.pages.transfer import TransferServices
+    from cryospace.transfer.candidates import Candidate
+    from cryospace.transfer.mover import Entry as TransferEntry
 
 EmergencyStep = Callable[[Callable[[str], None]], str]
 
@@ -318,6 +322,180 @@ def _check_folder(folder: Path, taken: list[Path]) -> Text | None:
     from cryospace.compress.folders import refusal_here
 
     return refusal_here(folder, taken)
+
+
+# --- moving things to another drive -----------------------------------------------------
+
+
+def real_transfer_services() -> TransferServices:
+    from cryospace.gui.pages.transfer import TransferServices
+
+    return TransferServices(
+        scan=_transfer_scan,
+        targets=_transfer_targets,
+        moved=_transfer_moved,
+        move=_transfer_move,
+        move_back=_transfer_back,
+        check=_transfer_check,
+    )
+
+
+def _transfer_scan(drive: str, progress: Callable[[str], None]) -> list[Candidate]:
+    from cryospace import win32
+    from cryospace.transfer import candidates
+
+    return candidates.find(
+        drive,
+        candidates.Places.here(),
+        services=candidates.service_paths(),
+        running=win32.running_exe_paths(),
+        lang=app_language(),
+    )
+
+
+def _transfer_targets(drive: str) -> list[tuple[str, int]]:
+    """The other local hard drives that can take moved things, most free space first."""
+    from cryospace import win32, wof
+
+    found = []
+    for letter in win32.fixed_drives():
+        if letter != drive[:1].upper() and wof.supported(f"{letter}:\\"):
+            with contextlib.suppress(OSError):
+                found.append((letter, _free(letter)))
+    return sorted(found, key=lambda pair: -pair[1])
+
+
+def _transfer_moved(drive: str) -> list[TransferEntry]:
+    from cryospace.transfer import mover, service
+
+    journal = mover.Journal.load()
+    with contextlib.suppress(OSError):
+        mover.recover(journal)  # put right whatever an interrupted run left
+    return service.moved_entries(journal, drive)
+
+
+def _transfer_check(folder: Path) -> Candidate:
+    from cryospace import win32
+    from cryospace.sources.software import SoftwareCompressionEstimateSource
+    from cryospace.transfer import candidates
+
+    return candidates.examine(
+        folder,
+        "added",
+        candidates.Places.here(),
+        excluded=SoftwareCompressionEstimateSource.load_default().is_excluded,
+        services=candidates.service_paths(),
+        running=win32.running_exe_paths(),
+        lang=app_language(),
+    )
+
+
+def _admin_plan(items: list[PlanItem]) -> RunResult:
+    """Run plan items that need admin rights: one permission prompt for all of them."""
+    from datetime import UTC, datetime
+
+    from cryospace import cli
+    from cryospace.clean import executor
+    from cryospace.clean.plan import CleanPlan
+
+    root = steam.find_steam_root()
+    plan = CleanPlan(
+        os.environ.get("SYSTEMDRIVE", "C:")[:1].upper(),
+        items,
+        datetime.now(UTC),
+        str(root) if root else None,
+        str(cli._profile()) if cli._profile() else None,
+    )
+    return executor.run_plan(plan, cli.env_for_plan(plan, cli.is_admin()), cli.launcher)
+
+
+NO_ADMIN = Text("没有获得管理员授权", "administrator permission was not given")
+ASKING = Text(
+    "有些东西需要管理员授权才能搬，请在弹出的窗口里点“是”……",
+    "Some things need admin permission; choose Yes in the window that appears…",
+)
+
+
+def _admin_lines(run: RunResult, names: dict[str, str], lang: str) -> list[str]:
+    lines = []
+    for r in run.results:
+        if r.item_id not in names:
+            continue
+        if r.message is not None and r.outcome is not Outcome.SKIPPED_NO_ADMIN:
+            lines.append(r.message.for_lang(lang))
+        else:
+            why = (r.message or NO_ADMIN).for_lang(lang)
+            name = names[r.item_id]
+            lines.append(f"{name}：没有搬——{why}" if lang == "zh" else f"{name}: not moved — {why}")
+    return lines
+
+
+def _transfer_move(paths: list[Path], target: str, progress: Callable[[str], None]) -> list[str]:
+    """Move folders to ``target``. What needs admin rights goes first, in one elevated run;
+    the rest is moved by this process."""
+    from cryospace.clean.plan import PlanItem
+    from cryospace.transfer import mover, service
+    from cryospace.transfer.candidates import Places
+
+    lang = app_language()
+    places = Places.here()
+    admin = [p for p in paths if service.needs_admin(p, places)]
+    user = [p for p in paths if p not in admin]
+    need_root = bool(user) and not service.user_root_ready(target)
+    lines: list[str] = []
+    root_ok = True
+    if admin or need_root:
+        root_id = f"transfer-root-{target[:1].lower()}"
+        items = [PlanItem(root_id, Text("目标文件夹", "target folder"), (), 0, False)] * need_root
+        names = {}
+        for n, path in enumerate(admin):
+            item = PlanItem(
+                f"transfer-out-{n}", Text(path.name, path.name), (str(path), target), 0, False
+            )
+            items.append(item)
+            names[item.id] = path.name
+        progress(ASKING.for_lang(lang))
+        run = _admin_plan(items)
+        root_ok = not need_root or any(
+            r.item_id == root_id and r.outcome is Outcome.DONE for r in run.results
+        )
+        lines += _admin_lines(run, names, lang)
+        for line in lines:
+            progress(line)
+    journal = mover.Journal.load()  # the elevated run wrote to it
+    for path in user:
+        if root_ok:
+            result, reason = service.move_out(
+                path, target, places, journal, lang=lang, progress=progress
+            )
+            line = service.describe(result, lang, reason)
+        else:
+            why = NO_ADMIN.for_lang(lang)
+            line = (
+                f"{path.name}：没有搬——{why}" if lang == "zh" else f"{path.name}: not moved — {why}"
+            )
+        progress(line)
+        lines.append(line)
+    return lines
+
+
+def _transfer_back(src: Path, progress: Callable[[str], None]) -> str:
+    from cryospace.clean.plan import PlanItem
+    from cryospace.transfer import mover, service
+    from cryospace.transfer.candidates import Places
+
+    lang = app_language()
+    places = Places.here()
+    journal = mover.Journal.load()
+    if service.back_needs_admin(src, journal, places):
+        item = PlanItem("transfer-back-0", Text(src.name, src.name), (str(src),), 0, False)
+        progress(ASKING.for_lang(lang))
+        [line] = _admin_lines(_admin_plan([item]), {item.id: src.name}, lang)
+    else:
+        result, reason = service.move_home(src, places, journal, lang=lang, progress=progress)
+        line = service.describe(result, lang, reason)
+    progress(line)
+    return line
 
 
 def real_protection_services(lang: str) -> ProtectionServices:

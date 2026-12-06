@@ -25,6 +25,7 @@ from cryospace.gui.engine import (
     real_emergency_steps,
     real_engine,
     real_protection_services,
+    real_transfer_services,
 )
 from cryospace.gui.main_window import MainWindow
 from cryospace.gui.pages.checklist import ChecklistPage
@@ -33,6 +34,7 @@ from cryospace.gui.pages.emergency import EmergencyPage
 from cryospace.gui.pages.home import HomePage
 from cryospace.gui.pages.result import ResultPage
 from cryospace.gui.pages.settings import ProtectionServices, SettingsPage
+from cryospace.gui.pages.transfer import TransferPage, TransferServices
 from cryospace.gui.strings import tr
 from cryospace.gui.theme import is_dark
 from cryospace.gui.worker import run_in_background
@@ -78,6 +80,7 @@ class Shell(QObject):
         self.make_room_factory: Callable[..., Any] = MakeRoomDialog
         self.compress_services: CompressServices | None = None
         self.scope_factory: Callable[..., Any] = CompressScopeDialog
+        self.transfer_services: TransferServices | None = None
         self._checklist_after_scan = False
         self._reload_checklist = False
         self.protection_services: ProtectionServices | None = None
@@ -98,6 +101,7 @@ class Shell(QObject):
         self.home.free_up_clicked.connect(self.open_checklist)
         self.home.make_room_clicked.connect(self.make_room)
         self.home.compress_clicked.connect(self.open_compress)
+        self.home.transfer_clicked.connect(self.open_transfer)
         self.home.settings_clicked.connect(self.open_settings)
         self.home.emergency_clicked.connect(self.open_emergency)
         self.checklist.run_requested.connect(self.start_clean)
@@ -208,6 +212,15 @@ class Shell(QObject):
         self.window.add_page("compress", page)
         page.reload()
         self.window.navigate("compress", tr(strings.COMPRESS, self.lang))
+
+    def open_transfer(self) -> None:
+        if self.drive is None:
+            return
+        services = self.transfer_services or real_transfer_services()
+        page = TransferPage(self.lang, self.drive, services)
+        self.window.add_page("transfer", page)
+        page.reload()
+        self.window.navigate("transfer", tr(strings.TRANSFER, self.lang))
 
     def make_room(self) -> None:
         """spec §4: target = need × 1.1; safe and reversible items pre-ticked, permanent ones

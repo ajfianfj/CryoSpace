@@ -77,6 +77,7 @@ class HomePage(QWidget):
     make_room_clicked = Signal()
     free_up_clicked = Signal()
     compress_clicked = Signal()
+    transfer_clicked = Signal()
     settings_clicked = Signal()
     emergency_clicked = Signal()
     rescan_clicked = Signal()
@@ -152,10 +153,12 @@ class HomePage(QWidget):
         self.make_room_button.setObjectName("primary")
         self.free_up_button = QPushButton(tr(strings.FREE_UP, lang))
         self.compress_button = QPushButton(tr(strings.COMPRESS, lang))
+        self.transfer_button = QPushButton(tr(strings.TRANSFER, lang))
         for button, signal in (
             (self.make_room_button, self.make_room_clicked),
             (self.free_up_button, self.free_up_clicked),
             (self.compress_button, self.compress_clicked),
+            (self.transfer_button, self.transfer_clicked),
         ):
             button.clicked.connect(signal)
             button.setMinimumHeight(48)
@@ -189,6 +192,7 @@ class HomePage(QWidget):
             self.make_room_button,
             self.free_up_button,
             self.compress_button,
+            self.transfer_button,
             self.rescan_button,
             self.drive_box,
         ):

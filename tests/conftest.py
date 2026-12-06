@@ -196,6 +196,15 @@ def _guard_mover(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mover, "_remove_junction", _guarded(mover._remove_junction, "unlink"))
     monkeypatch.setattr(mover, "_unlink", _guarded(mover._unlink, "delete"))
     monkeypatch.setattr(mover, "_rmdir", _guarded(mover._rmdir, "remove"))
+    # The folders that hold moved things are never made on a real drive, and "may I write
+    # here?" is only ever tried inside the temp folder.
+    from cryospace.transfer import service
+
+    def no_real_root(target: str, *, admin: bool = False) -> Path:
+        raise AssertionError(f"test asked for the real moved-things folder on {target}:")
+
+    monkeypatch.setattr(service, "root_path", no_real_root)
+    monkeypatch.setattr(service, "_probe", _guarded(service._probe, "probe"))
 
 
 def _refuse(what: str) -> Callable[..., Any]:

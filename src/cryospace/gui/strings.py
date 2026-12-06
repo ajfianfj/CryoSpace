@@ -48,6 +48,7 @@ BASIS_TYPICAL = Text("一款大作约 {avg}", "a typical big game, {avg}")
 MAKE_ROOM = Text("装新游戏，帮我腾地方", "Make room for a new game")
 FREE_UP = Text("一键瘦身", "Free up space")
 COMPRESS = Text("压缩软件和游戏", "Compress programs and games")
+TRANSFER = Text("搬到别的盘", "Move to another drive")
 SETTINGS = Text("设置", "Settings")
 RESCAN = Text("重新扫描", "Rescan")
 EMERGENCY_BANNER = Text(

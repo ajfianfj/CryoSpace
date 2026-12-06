@@ -29,6 +29,7 @@ from cryospace.model import CommandRunner, ScanContext, Text
 
 if TYPE_CHECKING:
     from cryospace.compress.scope import DriveScope
+    from cryospace.transfer.mover import MoveResult
 
 
 class Outcome(Enum):
@@ -524,6 +525,89 @@ class CompressDriveAction:
         return ActionResult(item.id, Outcome.PARTIAL if problems else Outcome.DONE, saved, message)
 
 
+def _move_result(item: PlanItem, result: MoveResult, reason: Text | None) -> ActionResult:
+    from cryospace.transfer import service
+
+    message = Text(service.describe(result, "zh", reason), service.describe(result, "en", reason))
+    if result.ok:
+        freed = result.bytes if result.outcome == "moved" else None
+        return ActionResult(item.id, Outcome.DONE, freed, message)
+    failed = result.outcome in ("copy_failed", "verify_failed")
+    return ActionResult(item.id, Outcome.FAILED if failed else Outcome.SKIPPED, None, message)
+
+
+class TransferRootAction:
+    """``transfer-root-<letter>``: make the folder for moved things on a drive whose top level
+    only administrators may write to. Nothing but the drive letter is taken from the plan."""
+
+    needs_admin = True
+
+    def run(self, item: PlanItem, env: ExecEnv) -> ActionResult:
+        from cryospace.transfer import service
+
+        letter = item.id.removeprefix("transfer-root-").upper()
+        usable = len(letter) == 1 and letter.isalpha() and letter in win32.fixed_drives()
+        if not env.is_elevated:
+            return _no_admin(item)
+        if usable and service.prepare_user_root(letter):
+            return ActionResult(item.id, Outcome.DONE, None)
+        return ActionResult(
+            item.id, Outcome.FAILED, None, Text("没能建好目标文件夹", "could not make the folder")
+        )
+
+
+class TransferOutAction:
+    """``transfer-out-<n>`` with paths (folder, target drive): move a folder the user may not
+    move alone (Program Files). The folder is judged again here by the same rules as in the
+    window, and the destination path is built here, never taken from the plan."""
+
+    needs_admin = True
+
+    def run(self, item: PlanItem, env: ExecEnv) -> ActionResult:
+        from cryospace.transfer import service
+        from cryospace.transfer.candidates import Places
+        from cryospace.transfer.mover import Journal
+
+        if not env.is_elevated:
+            return _no_admin(item)
+        if len(item.paths) != 2:
+            return ActionResult(item.id, Outcome.FAILED, None, Text("计划有误", "bad plan"))
+        folder = data_dir(env)
+        result, reason = service.move_out(
+            Path(item.paths[0]),
+            item.paths[1],
+            Places.here(env.profile),
+            Journal.load(folder / "transfers.json"),
+            elevated=True,
+            state_path=folder / "compressed.json",
+        )
+        return _move_result(item, result, reason)
+
+
+class TransferBackAction:
+    """``transfer-back-<n>`` with paths (folder,): bring back a folder moved with admin rights.
+    Only a journal entry whose destination is where CryoSpace itself would have put the
+    folder is acted on."""
+
+    needs_admin = True
+
+    def run(self, item: PlanItem, env: ExecEnv) -> ActionResult:
+        from cryospace.transfer import service
+        from cryospace.transfer.candidates import Places
+        from cryospace.transfer.mover import Journal
+
+        if not env.is_elevated:
+            return _no_admin(item)
+        if len(item.paths) != 1:
+            return ActionResult(item.id, Outcome.FAILED, None, Text("计划有误", "bad plan"))
+        result, reason = service.move_home(
+            Path(item.paths[0]),
+            Places.here(env.profile),
+            Journal.load(data_dir(env) / "transfers.json"),
+        )
+        return _move_result(item, result, reason)
+
+
 _ACTIONS: dict[str, Action] = {
     "user-temp": FileCleanAction(),
     "crash-dumps": FileCleanAction(),
@@ -558,6 +642,9 @@ _PREFIXED: dict[str, Callable[[], Action]] = {
     "steam-downloading-": SteamFileCleanAction,
     "shader-steam-": SteamFileCleanAction,
     "compress-drive-": CompressDriveAction,
+    "transfer-root-": TransferRootAction,
+    "transfer-out-": TransferOutAction,
+    "transfer-back-": TransferBackAction,
 }
 
 
