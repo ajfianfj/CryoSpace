@@ -21,9 +21,11 @@ if ($LASTEXITCODE -ne 0) { throw "tests failed" }
 Remove-Item Env:\QT_QPA_PLATFORM
 
 $data = "$root/src/cryospace/data/*.json;cryospace/data"
+$icons = "$root/src/cryospace/gui/icons/*;cryospace/gui/icons"
+$icon = "$root/src/cryospace/gui/icons/cryospace.ico"
 # Desktop app: one folder (starts fast; PySide6 is large).
-& $py -m PyInstaller --noconfirm --windowed --onedir --name CryoSpace `
-    --add-data $data `
+& $py -m PyInstaller --noconfirm --windowed --onedir --name CryoSpace --icon $icon `
+    --add-data $data --add-data $icons `
     --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets `
     --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml `
     --exclude-module PySide6.QtMultimedia --exclude-module PySide6.QtCharts `
@@ -32,7 +34,7 @@ $data = "$root/src/cryospace/data/*.json;cryospace/data"
     packaging/gui_entry.py
 if ($LASTEXITCODE -ne 0) { throw "pyinstaller (gui) failed" }
 # Command line: one file, placed inside the app folder.
-& $py -m PyInstaller --noconfirm --onefile --console --name cryospace-cli `
+& $py -m PyInstaller --noconfirm --onefile --console --name cryospace-cli --icon $icon `
     --add-data $data --exclude-module PySide6 `
     --distpath build/dist/CryoSpace --workpath build/work-cli --specpath build `
     packaging/entry.py

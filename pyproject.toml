@@ -27,7 +27,7 @@ cryospace-gui = "cryospace.gui.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-cryospace = ["data/*.json"]
+cryospace = ["data/*.json", "gui/icons/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

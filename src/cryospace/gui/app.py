@@ -12,6 +12,13 @@ from collections.abc import Sequence
 HIDDEN_COMMANDS = ("_guard", "_execute-plan", "_run-undo")
 
 
+def icon_path() -> str:
+    """The ice-crystal icon (drawn by scripts/make_icon.py)."""
+    from importlib import resources
+
+    return str(resources.files("cryospace").joinpath("gui/icons/cryospace.ico"))
+
+
 def build_window(lang: str, onboard: bool = True):  # type: ignore[no-untyped-def]
     from cryospace.gui.shell import build
 
@@ -24,7 +31,7 @@ def run(argv: Sequence[str]) -> int:
         return _run_hidden(args)
 
     from PySide6.QtCore import QTimer
-    from PySide6.QtGui import QFont
+    from PySide6.QtGui import QFont, QIcon
     from PySide6.QtWidgets import QApplication
 
     from cryospace.gui import theme
@@ -36,6 +43,7 @@ def run(argv: Sequence[str]) -> int:
     font.setPointSizeF(theme.BODY_PT)
     app.setFont(font)
     app.setStyleSheet(theme.stylesheet(theme.is_dark()))
+    app.setWindowIcon(QIcon(icon_path()))
     smoke = "--smoke-test" in args
     window = build_window(_language(), not smoke)
     window.show()

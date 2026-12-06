@@ -90,3 +90,24 @@ def test_worker_survives_window_closing_first() -> None:
     w2 = Worker(lambda report: (_ for _ in ()).throw(RuntimeError("x")))
     shiboken6.delete(w2.signals)
     w2.run()
+
+
+def test_icon_file_ships_with_the_app(qtbot: QtBot) -> None:
+    from pathlib import Path
+
+    from PySide6.QtGui import QIcon
+
+    path = Path(app.icon_path())
+    assert path.is_file() and path.name == "cryospace.ico"
+    icon = QIcon(str(path))
+    assert not icon.isNull()
+    assert len(icon.availableSizes()) >= 6  # small sizes are drawn separately, not scaled
+
+
+def test_window_gets_the_icon(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    from PySide6.QtWidgets import QApplication
+
+    monkeypatch.setattr(app, "build_window", lambda lang, onboard=True: MainWindow(lang=lang))
+    assert app.run(["--smoke-test"]) == 0
+    running = QApplication.instance()
+    assert isinstance(running, QApplication) and not running.windowIcon().isNull()
