@@ -326,6 +326,7 @@ def test_one_click_also_compresses_programs_on_other_drives(
     monkeypatch.setattr(engine, "_other_drive_programs", lambda: [tool])
     monkeypatch.setattr(engine, "_compress_software", lambda progress, lang: ["system"])
     monkeypatch.setattr(engine, "_games", lambda: [])
+    monkeypatch.setattr(engine, "app_language", lambda: "zh")  # not the machine's language
     said: list[str] = []
     lines = engine._compress_all(said.append)
     assert lines[0] == "system" and lines[1].startswith("Tool: 已压缩")
